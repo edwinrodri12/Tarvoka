@@ -1209,6 +1209,7 @@ const EDGE_HEIGHT := 0.19 # That of the plain.
 static func _vertex_height(cells: Dictionary, at: Vector2i) -> float:
     var total := 0.0
     var count := 0
+    var unseen := 0
     var top := INF
     for dy in [-1,0]:
         for dx in [-1,0]:
@@ -1220,7 +1221,10 @@ static func _vertex_height(cells: Dictionary, at: Vector2i) -> float:
                 continue
             var record: Dictionary = cells[cell]
             var kind: String = str(record.get("kind","unknown"))
-            if kind in ["unknown","water"]:
+            if kind == "unknown":
+                unseen += 1
+                continue
+            if kind == "water":
                 continue
             total += _cell_height(record)
             count += 1
@@ -1230,7 +1234,11 @@ static func _vertex_height(cells: Dictionary, at: Vector2i) -> float:
             # came up through its floor and covered part of it.
             if record.has("building"):
                 top = minf(top,_cell_height(record))
-    return WATER_LEVEL if count == 0 else minf(total/float(count),top)
+    if count == 0:
+        return WATER_LEVEL
+    # What has not been explored counts as level ground: a mountain beside the
+    # mist goes down to its foot instead of ending in a ledge.
+    return minf((total+unseen*EDGE_HEIGHT)/float(count+unseen),top)
 
 static func _corners(cells: Dictionary, cell: Vector2i) -> PackedFloat32Array:
     return PackedFloat32Array([
@@ -1949,7 +1957,7 @@ static func _make_mountain_ridges(parent: Node3D,cells: Dictionary,
         visual_tiles[cell] = {"x":cell.x,"z":cell.y,"center":world_at(cell),
             "top":_cell_height(public),"corners":corners,"half":CELL*0.5,
             "kind":kind,"tints":tints}
-    var count: int = StudioMountains.build(parent,visual_tiles,biome,high_quality)
+    var count: int = StudioMountains.build(parent,visual_tiles,biome,high_quality,cells if parent.has_meta(Sight.FOG) else {})
     for cell in visual_tiles:
         if visual_tiles[cell].has("ridge_center"):
             cells[cell]["ridge_center"] = visual_tiles[cell]["ridge_center"]
@@ -3009,7 +3017,9 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 FactionIdentity.key_for(state,seat))
             if engineer_faction<0:
                 engineer_faction=faction
-            var engineer_level: int = 8 if finished or detailed < detail_limit else 6
+            var engineer_level: int = 8 if high_quality or detailed < detail_limit else 6
+            if finished:
+                engineer_level = 8
             model=made if finished else Models.build("infantry_engineer",engineer_faction,true,engineer_level)
             if model!=null:
                 model.set_meta("tarvoka_engineer_game_role","engineer")
@@ -3493,7 +3503,7 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
             if site is Dictionary and cells.has(site.get("pos")) and bool(cells[site["pos"]].get("seen",false)):
                 cells[site["pos"]]["building"] = true
     if use_fog:
-        Sight.lay(scene,cells,dims,viewer,_vertex_height,_cell_height)
+        Sight.lay(scene,cells,dims,viewer)
     var codes: PackedByteArray = _ground_codes(cells,dims)
     # One palette sample per global grid corner, reused by up to four
     # tiles and across 8x8 sectors. Cache only for this render build.
@@ -3519,6 +3529,8 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     var ground: Array = [biome,high_quality,use_fog,dims,codes]
     counters["trees"] = _make_woods(scene,cells,biome,high_quality,ground)
     counters["mountain_ridges"] = _make_mountain_ridges(scene,cells,biome,high_quality,ground)
+    if use_fog:
+        Sight.spread(scene,cells,dims,_vertex_height,_cell_height,scene.get_meta(StudioMountains.RELIEF,{}))
     counters["biome_detail_tiles"] = _make_new_biome_details(scene,cells,biome,high_quality,ground)
     timings["decor"] = Time.get_ticks_usec()-phase_start
     phase_start = Time.get_ticks_usec()

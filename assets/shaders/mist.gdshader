@@ -1,9 +1,10 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, shadows_disabled, depth_draw_never;
 
-// Mist over the ground that the player has not explored: one flat sheet a
-// little above it. It covers those tiles whole, whatever lies there, and laps
-// over the known ones beside them in uneven tongues, never up to their middle.
+// Mist over the ground that the player has not explored: one sheet a little
+// above it. It covers those tiles whole, whatever lies there, and laps over the
+// known ones beside them in uneven tongues, never up to their middle. What is
+// high counts as farther away: a mountain stands out of the mist.
 // One dot per tile, 1 explored and 0 not, and where each one falls.
 uniform sampler2D known : filter_nearest, repeat_disable;
 uniform vec4 sight_frame = vec4(0.0);
@@ -48,5 +49,5 @@ void fragment() {
 	float rim = 1.0 - smoothstep(0.0, 0.5, gap.y);
 	ALBEDO = mix(vec3(0.150, 0.205, 0.260), vec3(0.370, 0.460, 0.545), clamp(puff * 0.72 + rim * 0.34, 0.0, 1.0)) * light;
 	float reach = 0.04 + 0.25 * smoothstep(0.30, 0.70, small);
-	ALPHA = 1.0 - smoothstep(reach, reach + 0.21, gap.x);
+	ALPHA = 1.0 - smoothstep(reach, reach + 0.21, gap.x + 0.5 * max(0.0, place.y - 0.30));
 }

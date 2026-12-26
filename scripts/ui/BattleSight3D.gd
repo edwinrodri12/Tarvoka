@@ -16,9 +16,16 @@ const MEMORY := Color(0.42,0.46,0.54)
 const MIST := preload("res://assets/shaders/mist.gdshader")
 # Over the ground, its roads and its snow, under the units.
 const LIFT := 0.10
+# How much over the ground BattleStudioMountain3D already lifts its rock.
+const ROCK := 0.016
 const SEA := -0.17
+# How far from the side of the bank its curtain hangs.
+const AHEAD := 0.03
 const SECONDS := 0.8
 const STEP := 0.033
+# The corners of a tile, and its sides: each one starts in its own.
+const CORNERS := [Vector2i.ZERO,Vector2i.RIGHT,Vector2i.ONE,Vector2i.DOWN]
+const WAYS := [Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT]
 # What is told of each tile while the board is surveyed.
 const KNOWN := 1
 const SEEN := 2
@@ -49,6 +56,8 @@ var side := Vector2i.ZERO
 var viewer := -1
 var dim := PackedByteArray()
 var known := PackedByteArray()
+# What there is around each tile, until the sheet is spread.
+var _around := PackedByteArray()
 var _changing := PackedInt32Array()
 var _elapsed := 0.0
 
@@ -56,18 +65,26 @@ var _elapsed := 0.0
 static func explored(tile: Dictionary) -> bool:
 	return bool(tile.get("seen",tile.get("details",false))) and str(tile.get("kind","unknown")) != "unknown"
 
-# Before the ground of the scene: tells it that this board has fog. The sheet
-# follows the ground: `corner_height` and `middle_height` are those of BattleTerrain3D.
-static func lay(scene: Node3D, cells: Dictionary, dims: Vector2i, of_viewer: int,
-		corner_height: Callable, middle_height: Callable) -> void:
+# Before the ground of the scene: tells it that this board has fog.
+static func lay(scene: Node3D, cells: Dictionary, dims: Vector2i, of_viewer: int) -> void:
 	_place(dims)
 	scene.set_meta(FOG,true)
 	var veil = new()
 	veil.name = "NieblaDeGuerra3D"
 	veil.viewer = of_viewer
 	veil.side = dims+Vector2i(2,2)
-	veil._survey(cells,dims,corner_height,middle_height)
+	veil._survey(cells,dims)
 	scene.add_child(veil)
+
+# After its ground and its mountains, which the sheet follows: `corner_height`
+# and `middle_height` are those of BattleTerrain3D, and `reliefs` what
+# BattleStudioMountain3D leaves in RELIEF.
+static func spread(scene: Node3D, cells: Dictionary, dims: Vector2i,
+		corner_height: Callable, middle_height: Callable, reliefs: Dictionary) -> void:
+	var veil = scene.get_node("NieblaDeGuerra3D")
+	if not veil._around.is_empty():
+		veil._spread(cells,dims,veil._around,corner_height,middle_height,reliefs)
+		veil._around = PackedByteArray()
 
 static func _place(dims: Vector2i) -> void:
 	var wide := Vector2(dims)+Vector2(2,2)
@@ -184,7 +201,7 @@ static func _mist() -> ShaderMaterial:
 	return _sheet
 
 # What this board shows: the two pictures it goes to, and its sheet of mist.
-func _survey(cells: Dictionary, dims: Vector2i, corner_height: Callable, middle_height: Callable) -> void:
+func _survey(cells: Dictionary, dims: Vector2i) -> void:
 	var count: int = side.x*side.y
 	var marks := PackedByteArray()
 	marks.resize(count)
@@ -226,17 +243,17 @@ func _survey(cells: Dictionary, dims: Vector2i, corner_height: Callable, middle_
 		_repeat(y*side.x,y*side.x+1)
 		_repeat(y*side.x+side.x-1,y*side.x+dims.x)
 	if clouds:
-		_spread(cells,dims,around,corner_height,middle_height)
+		_around = around
 
 func _repeat(dot: int, inner: int) -> void:
 	known[dot] = known[inner]
 	dim[dot*4+3] = dim[inner*4+3]
 
 # The sheet, over the tiles with mist and the ones beside them: flat where
-# nothing is known around, and following the very ground on the border, so it
-# never cuts through a slope.
+# nothing is known around, and following the very ground on the border, rock
+# included, so it never cuts through a slope.
 func _spread(cells: Dictionary, dims: Vector2i, around: PackedByteArray,
-		corner_height: Callable, middle_height: Callable) -> void:
+		corner_height: Callable, middle_height: Callable, reliefs: Dictionary) -> void:
 	var wide: int = dims.x+1
 	var points := PackedVector3Array()
 	points.resize(wide*(dims.y+1))
@@ -246,13 +263,24 @@ func _spread(cells: Dictionary, dims: Vector2i, around: PackedByteArray,
 	var lifted := PackedByteArray()
 	lifted.resize(points.size())
 	var indices := PackedInt32Array()
+	var curtain := PackedVector3Array()
+	var rocky := PackedVector3Array()
+	var tiles := 0
+	var steps := 0
 	for cell: Vector2i in cells:
-		var near: int = around[(cell.y+1)*side.x+cell.x+1]
+		var dot: int = (cell.y+1)*side.x+cell.x+1
+		var near: int = around[dot]
 		if near < CLOUDY:
 			continue
 		var first: int = cell.y*wide+cell.x
+		_hang(cells,cell,corner_height,curtain)
 		if near == CLOUDY:
 			indices.append_array(PackedInt32Array([first,first+1,first+wide+1,first,first+wide+1,first+wide]))
+			continue
+		if reliefs.has(cell):
+			_climb(cells,cell,reliefs,corner_height,rocky)
+			tiles += 1
+			steps = reliefs[cell]["steps"]
 			continue
 		var corners := PackedInt32Array([first,first+1,first+wide+1,first+wide])
 		var sum := 0.0
@@ -265,16 +293,89 @@ func _spread(cells: Dictionary, dims: Vector2i, around: PackedByteArray,
 		var middle: int = points.size()
 		points.append(Vector3(cell.x*CELL,LIFT+float(middle_height.call(tile)) if tile["kind"] != "unknown" else sum*0.25,cell.y*CELL))
 		indices.append_array(PackedInt32Array([corners[0],corners[1],middle,corners[1],corners[2],middle,corners[2],corners[3],middle,corners[3],corners[0],middle]))
-	var arrays: Array = []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = points
-	arrays[Mesh.ARRAY_INDEX] = indices
 	var spread := ArrayMesh.new()
-	spread.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	for part: Array in [[points,indices],[rocky,_fold(tiles,steps)],[curtain,null]]:
+		if part[0].is_empty():
+			continue
+		var arrays: Array = []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = part[0]
+		arrays[Mesh.ARRAY_INDEX] = part[1]
+		spread.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 	mesh = spread
 	material_override = _mist()
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
+# Beside the land the sheet is high over the water. A curtain on the border hides
+# that there is nothing under it, and covers the side of the bank as well.
+static func _hang(cells: Dictionary, cell: Vector2i, corner_height: Callable, curtain: PackedVector3Array) -> void:
+	if cells[cell]["kind"] == "water":
+		return
+	for way in range(4):
+		var beside: Vector2i = cell+WAYS[way]
+		if not cells.has(beside) or cells[beside]["kind"] != "water":
+			continue
+		var ends := PackedVector3Array()
+		for corner: Vector2i in [cell+CORNERS[way],cell+CORNERS[(way+1)%4]]:
+			ends.append(Vector3((corner.x-0.5)*CELL+WAYS[way].x*AHEAD,LIFT+float(corner_height.call(cells,corner)),(corner.y-0.5)*CELL+WAYS[way].y*AHEAD))
+		var feet := PackedVector3Array([Vector3(ends[0].x,SEA,ends[0].z),Vector3(ends[1].x,SEA,ends[1].z)])
+		curtain.append_array(PackedVector3Array([ends[0],ends[1],feet[1],ends[0],feet[1],feet[0]]))
+
+# The sheet over a tile with rock, point by point as the rock is, so it never
+# comes through. It joins the ones beside it that have none as they are:
+# straight from corner to corner.
+static func _climb(cells: Dictionary, cell: Vector2i, reliefs: Dictionary, corner_height: Callable, points: PackedVector3Array) -> void:
+	var steps: int = reliefs[cell]["steps"]
+	var wide: int = steps+1
+	var start: int = points.size()
+	points.append_array(_over(cell,reliefs[cell]))
+	for corner in range(4):
+		var one: Vector2i = cell+WAYS[corner]
+		var other: Vector2i = cell+WAYS[(corner+3)%4]
+		if not (reliefs.has(one) and reliefs.has(other) and reliefs.has(one+other-cell)):
+			var at: Vector2i = CORNERS[corner]*steps
+			points[start+at.y*wide+at.x].y = LIFT+float(corner_height.call(cells,cell+CORNERS[corner]))
+	for way in range(4):
+		if reliefs.has(cell+WAYS[way]):
+			continue
+		var from: Vector2i = CORNERS[way]*steps
+		var to: Vector2i = CORNERS[(way+1)%4]*steps
+		var along: Vector2i = (to-from)/steps
+		var first: float = points[start+from.y*wide+from.x].y
+		var last: float = points[start+to.y*wide+to.x].y
+		for step in range(1,steps):
+			var at: Vector2i = from+along*step
+			points[start+at.y*wide+at.x].y = lerpf(first,last,float(step)/steps)
+
+# Kept with the relief.
+static func _over(cell: Vector2i, relief: Dictionary) -> PackedVector3Array:
+	if relief.has("over"):
+		return relief["over"]
+	var rock: PackedFloat32Array = relief["lattice"]
+	var steps: int = relief["steps"]
+	var over := PackedVector3Array()
+	for row in range(steps+1):
+		for col in range(steps+1):
+			over.append(Vector3((cell.x+float(col)/steps-0.5)*CELL,LIFT-ROCK+rock[(row+1)*(steps+3)+col+1],(cell.y+float(row)/steps-0.5)*CELL))
+	relief["over"] = over
+	return over
+
+# The triangles of so many of those tiles, folded as the rock is.
+static var _folds := PackedInt32Array()
+static var _folded := 0
+static func _fold(tiles: int, steps: int) -> PackedInt32Array:
+	if _folded != steps:
+		_folded = steps
+		_folds.clear()
+	var wide: int = steps+1
+	var each: int = steps*steps*6
+	while _folds.size() < tiles*each:
+		var start: int = _folds.size()/each*wide*wide
+		for row in range(steps):
+			for col in range(steps):
+				var here: int = start+row*wide+col
+				_folds.append_array(PackedInt32Array([here,here+1,here+wide,here+1,here+wide+1,here+wide]))
+	return _folds.slice(0,tiles*each)
 func _enter_tree() -> void:
 	# The other player's board, or another battle, starts as it is: what one of
 	# them sees is never shown to the other, not even while it fades.

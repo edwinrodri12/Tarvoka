@@ -253,7 +253,13 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
             unit["pos"] = Vector2i(Scenarios.scale_x(old.x,map_dimensions),
                 Scenarios.scale_y(old.y,map_dimensions))
     var opener: int = first_faction if first_faction in [0,1] else 0
-    state = Session.start(units, terrain, opener, fog_mode, relay_mode, conquest or economy_mode, modern_roster, true, weather, dynamic_weather, evolution and not conquest, signal_target)
+    # Where a relay or a city cannot stand in its usual cell.
+    var moved: Dictionary = {}
+    if conquest and relay_mode:
+        moved = Scenarios.moved_posts(terrain,(conquest_start["economy"]["sites"]+units).map(func(piece): return piece["pos"]))
+    elif current_scenario_id == Scenarios.WORLD_SCENARIO_ID and not conquest:
+        moved = Scenarios.moved_posts(terrain)
+    state = Session.start(units, terrain, opener, fog_mode, relay_mode, conquest or economy_mode, modern_roster, true, weather, dynamic_weather, evolution and not conquest, signal_target, moved)
     if dynamic_weather and sky_seed > 0:
         state["weather_cycle"] = Weather.random_cycle(sky_seed,Weather.from_state(state),chosen_biome)
     # Medium and large maps: each side's installations stand together.

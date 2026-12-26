@@ -227,6 +227,56 @@ static func _large_anchor_cells(grid_size: Vector2i) -> Array:
         anchors.append(Vector2i(scale_x(pair.x,grid_size),scale_y(pair.y,grid_size)))
     return anchors
 
+# A drawn map may leave a post of the standard deployment in the water, and then
+# the match had no buildings or no relays at all. The post goes to the nearest
+# ground of its own half that no other one uses. Here are only those that move:
+# the usual cell of each with its new one. Where the right half is the left one
+# upside down, its neutral city stands upside down too. With "busy", the cells of
+# a match that brings its own buildings and armies, only the relays are placed,
+# never on top of them.
+static func moved_posts(terrain: Array, busy: Array = []) -> Dictionary:
+    var dims: Vector2i = Rules.map_size(terrain)
+    var upside: bool = terrain.any(func(row): return range(int(dims.x/2)).any(func(x): return row[x] != row[dims.x-1-x]))
+    var taken: Dictionary = {}
+    var usual_cells: Array = _large_anchor_cells(dims)
+    # The last four are the relays.
+    for cell: Vector2i in (usual_cells if busy.is_empty() else usual_cells.slice(-4)+busy):
+        taken[cell] = true
+        if upside:
+            taken[Vector2i(cell.x,dims.y-1-cell.y)] = true
+    var moved: Dictionary = {}
+    for right in [false,true]:
+        var turn: bool = upside and right
+        # Its own city, the neutral one and the two relays.
+        for post in ([Vector2i(2,1),Vector2i(3,4)] if busy.is_empty() else [])+[Vector2i(4,5 if turn else 2),Vector2i(4,2 if turn else 5)]:
+            var usual := Vector2i(scale_x(post.x,dims),scale_y(post.y,dims))
+            if right:
+                usual.x = dims.x-1-usual.x
+            var wish: Vector2i = Vector2i(usual.x,dims.y-1-usual.y) if turn and post.x == 3 else usual
+            var ground: Vector2i = wish
+            if str(terrain[wish.y][wish.x]) == "water" or wish in busy:
+                ground = _nearest_ground(terrain,wish,taken,turn)
+            if ground.x >= 0 and ground != usual:
+                moved[usual] = ground
+                taken[ground] = true
+    return moved
+
+# Both halves look in the same order as seen from their own edge.
+static func _nearest_ground(terrain: Array, wish: Vector2i, taken: Dictionary, turn: bool) -> Vector2i:
+    var dims: Vector2i = Rules.map_size(terrain)
+    var half: int = int(dims.x/2)
+    var best := Vector2i(-1,-1)
+    var least := 1 << 30
+    for y in range(dims.y):
+        for x in (range(half) if wish.x < half else range(half,dims.x)):
+            if taken.has(Vector2i(x,y)) or str(terrain[y][x]) not in ["plain","road","forest"]:
+                continue
+            var score: int = (absi(x-wish.x)+absi(y-wish.y))*4096+(dims.y-1-y if turn else y)*64+mini(x,dims.x-1-x)
+            if score < least:
+                least = score
+                best = Vector2i(x,y)
+    return best
+
 static func _protect_large_anchors(map: Array, grid_size: Vector2i, scenario_id: int) -> void:
     for cell in _large_anchor_cells(grid_size):
         if cell.y == 0 or cell.y == grid_size.y-1:

@@ -7,8 +7,9 @@ const Sampler = preload("res://scripts/ui/TerrainSurfaceSampler3D.gd")
 const Sight = preload("res://scripts/ui/BattleSight3D.gd")
 const Directions := [Vector2i.RIGHT,Vector2i.LEFT,Vector2i.UP,Vector2i.DOWN]
 const MAX_BATTLE_MESHES := 2
-# Scene metadata: the points of the rock over each tile, for whoever has to
-# paint on it. Kept apart from the public cells, the same in every quality.
+# Scene metadata: the points of the rock over each tile and, for the mist, the
+# heights of its whole lattice, for whoever has to paint on it. Kept apart from
+# the public cells, the same in every quality.
 const RELIEF := "mountain_relief"
 static var _mesh_cache: Dictionary = {}
 const CELL := 2.4
@@ -209,9 +210,8 @@ const SMOOTH := 6
 # Height of a point over ground that takes no slope.
 const NOWHERE := -1000.0
 
-# How high the ground is lifted, how far the spine is and how near the roads,
-# the water or the unseen are: [lift, away, clear] over one tile and one more
-# step around it. Everything is measured in the world, so both sides of a
+# How high the ground is lifted, how far the spine is and how near the roads
+# or the water are: [lift, away, clear] over one tile and one more step around it. Everything is measured in the world, so both sides of a
 # border find the same values.
 static func _smooth_relief(key: Vector2i, cell: Dictionary, mountains: Dictionary) -> Array:
     var wide: int = SMOOTH+3
@@ -253,6 +253,7 @@ static func _smooth_relief(key: Vector2i, cell: Dictionary, mountains: Dictionar
     if not deep:
         spine = _spine(key,mountains)
     var blocked: Array = cell.get("blocked",[])
+    var misty: Array = cell.get("misty",[])
     var count: int = amounts.size()
     for row in range(wide):
         var z: float = float(row-1)/SMOOTH-0.5
@@ -274,8 +275,12 @@ static func _smooth_relief(key: Vector2i, cell: Dictionary, mountains: Dictionar
             var clear := 1.0
             for side: Vector2i in blocked:
                 clear = minf(clear,_box_distance(here-Vector2(side))/0.34)
+            clears[index] = smoothstep(0.0,1.0,clear)
+            # Beside what has not been explored it goes down as well, but it is
+            # rock up to the border: the mist lies on it.
+            for side: Vector2i in misty:
+                clear = minf(clear,_box_distance(here-Vector2(side))/0.34)
             clear = smoothstep(0.0,1.0,clear)
-            clears[index] = clear
             if clear <= 0.0:
                 continue
             # The height follows the spine of the massif, not its tiles: a lone
@@ -327,7 +332,7 @@ static func _seat(heights: PackedFloat32Array, side: int, divisions: int) -> flo
     return maxf(total/25.0,highest-BELLY)-heights[middle]
 
 # One tile of the massif sculpted whole: [rock, rim, height of its centre,
-# seat of a vehicle].
+# seat of a vehicle, what goes to RELIEF].
 # Rock and rim are [vertices, normals, colors, uvs, indices], empty if the
 # tile has none; the opaque rock and its dissolving rim share their border.
 static func _sculpt(key: Vector2i, tiles: Dictionary, mountains: Dictionary,
@@ -431,7 +436,9 @@ static func _sculpt(key: Vector2i, tiles: Dictionary, mountains: Dictionary,
     var south_west: Color = tints[3]
     var step: float = CELL/divisions
     var around := PackedInt32Array([0,1,side,side+1])
-    var piece: Array = [[],[],rises[(divisions/2+1)*side+divisions/2+1],_seat(heights,side,divisions) if rocky else 0.0]
+    var shapes: Array = []
+    var piece: Array = [[],[],rises[(divisions/2+1)*side+divisions/2+1],_seat(heights,side,divisions) if rocky else 0.0,
+        {"steps":divisions,"points":shapes,"lattice":heights}]
     for part in range(2):
         if not seen[part]:
             continue
@@ -495,6 +502,7 @@ static func _sculpt(key: Vector2i, tiles: Dictionary, mountains: Dictionary,
                 indices.append(slots[first+side+1])
                 indices.append(sw)
         piece[part] = [vertices,normals,colors,uvs,indices]
+        shapes.append(vertices)
     return piece
 
 # The rock (part 0) or the rim (part 1) of all those tiles in one mesh.
@@ -547,7 +555,7 @@ static func _piece(key: Vector2i, tiles: Dictionary, mountains: Dictionary,
 # Everything a sculpted tile depends on: its own ground, that of the tiles it
 # touches and the ridges and open ground up to three tiles away.
 static func _piece_key(key: Vector2i, tiles: Dictionary, scene: int, divisions: int) -> Array:
-    var entries: Array = [key,scene,divisions]
+    var entries: Array = [key,scene,divisions,tiles[key].get("misty",[])]
     for z in range(-3,4):
         for x in range(-3,4):
             var tile: Variant = tiles.get(key+Vector2i(x,z))
@@ -558,27 +566,36 @@ static func _piece_key(key: Vector2i, tiles: Dictionary, scene: int, divisions: 
             entries.append(1 if shape == null else shape["axis"])
             if absi(x)<2 and absi(z)<2:
                 entries.append(tile["corners"])
+                entries.append(tile["top"])
                 entries.append(tile.get("tints",[]))
                 entries.append(tile["center"])
     return entries
 
 # Same public terrain -> reuse immutable vertex/index buffers on turn
 # refresh. The key includes visible ridge cells, public neighbour profiles,
-# surface corner heights and the exact biome/quality; it contains no units
-# or undiscovered map data. At most two pairs of meshes stay cached.
+# surface corner heights, where the mist begins and the exact biome/quality; it
+# contains no units or undiscovered map data. At most two pairs of meshes stay
+# cached.
 static func _mesh_key(tiles: Dictionary, mountains: Dictionary,
-        biome: String, divisions: int) -> String:
+        biome: String, divisions: int, public: Dictionary) -> String:
     var coords: Array[Vector2i] = []
     for key: Vector2i in mountains:
         coords.append(key)
     coords.sort()
     var entries: Array = [biome,divisions]
     var included: Dictionary = {}
+    var misty: Dictionary = {}
     for key in coords:
         for z in range(-2,3):
             for x in range(-2,3):
-                if tiles.has(key+Vector2i(x,z)):
-                    included[key+Vector2i(x,z)]=true
+                var beside: Vector2i = key+Vector2i(x,z)
+                if tiles.has(beside):
+                    included[beside]=true
+                elif public.has(beside) and not Sight.explored(public[beside]):
+                    misty[beside]=true
+    var hidden: Array = misty.keys()
+    hidden.sort()
+    entries.append(hidden)
     var nearby: Array = included.keys()
     nearby.sort()
     for key: Vector2i in nearby:
@@ -613,8 +630,9 @@ static func reuse(parent: Node3D, sig: String, tiles: Dictionary) -> bool:
     parent.set_meta("studio_ridge_cache_hit",true)
     return true
 
+# `public`: all the tiles of the board, to know which are still in the mist.
 static func build(parent: Node3D, visual_tiles: Dictionary,
-        biome: String, high_quality: bool) -> int:
+        biome: String, high_quality: bool, public: Dictionary = {}) -> int:
     last_signature = ""
     var mountains: Dictionary = {}
     for key in visual_tiles:
@@ -625,7 +643,7 @@ static func build(parent: Node3D, visual_tiles: Dictionary,
         return 0
     var scene: int = profile(biome)
     var divisions: int = SMOOTH*2 if high_quality else SMOOTH
-    var sig: String = _mesh_key(visual_tiles,mountains,biome,divisions)
+    var sig: String = _mesh_key(visual_tiles,mountains,biome,divisions,public)
     last_signature = sig
     if reuse(parent,sig,visual_tiles):
         return mountains.size()
@@ -635,14 +653,19 @@ static func build(parent: Node3D, visual_tiles: Dictionary,
     var foot_cells: Array[Vector2i] = []
     for key: Vector2i in visual_tiles:
         var blocked: Array[Vector2i] = []
+        var misty: Array[Vector2i] = []
         var touches := false
         for z in range(-1,2):
             for x in range(-1,2):
                 var side := Vector2i(x,z)
                 if not visual_tiles.has(key+side):
-                    blocked.append(side)
+                    if public.has(key+side) and not Sight.explored(public[key+side]):
+                        misty.append(side)
+                    else:
+                        blocked.append(side)
                 touches = touches or mountains.has(key+side)
         visual_tiles[key]["blocked"] = blocked
+        visual_tiles[key]["misty"] = misty
         if touches:
             foot_cells.append(key)
     var pieces: Dictionary = {}
@@ -657,12 +680,8 @@ static func build(parent: Node3D, visual_tiles: Dictionary,
             visual_tiles[key]["ridge_center"] = float(piece[2])+LIFT
             visual_tiles[key]["ridge_seat"] = piece[3]
             anchors[key] = [visual_tiles[key]["ridge_center"],piece[3]]
-        var shapes: Array = []
-        for part in range(2):
-            if not piece[part].is_empty():
-                shapes.append(piece[part][0])
-        if not shapes.is_empty():
-            relief[key] = {"steps":divisions,"points":shapes}
+        if not piece[4]["points"].is_empty():
+            relief[key] = piece[4]
     var ridge_mesh: ArrayMesh = _merge(pieces,0)
     if ridge_mesh != null:
         _place(parent,"MacizosErosionadosContinuosV7",ridge_mesh,biome)

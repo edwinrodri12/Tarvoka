@@ -24,7 +24,7 @@ const Transport = preload("res://scripts/core/TroopTransport.gd")
 const FogMovement = preload("res://scripts/core/FogMovement.gd")
 
 # Scene-independent two-faction battle state. All operations return fresh dictionaries.
-static func start(units: Array, terrain: Array, first_faction: int = 0, fog_enabled: bool = false, relay_mode: bool = false, economy_mode: bool = false, modern_mode: bool = false, balanced_opening: bool = false, weather: String = "clear", dynamic_weather: bool = false, facility_progression: bool = false, signal_target: int = Relays.DEFAULT_TARGET) -> Dictionary:
+static func start(units: Array, terrain: Array, first_faction: int = 0, fog_enabled: bool = false, relay_mode: bool = false, economy_mode: bool = false, modern_mode: bool = false, balanced_opening: bool = false, weather: String = "clear", dynamic_weather: bool = false, facility_progression: bool = false, signal_target: int = Relays.DEFAULT_TARGET, moved: Dictionary = {}) -> Dictionary:
     # A malformed faction must never create an unplayable session.
     var faction: int = first_faction if first_faction in [0, 1] else 0
     var state: Dictionary = {"units": Turns.begin_turn(units, faction), "terrain": terrain.duplicate(true), "faction": faction, "winner": Turns.winner(units)}
@@ -41,11 +41,11 @@ static func start(units: Array, terrain: Array, first_faction: int = 0, fog_enab
         # Invalid setup input must not silently switch a match to elimination.
         if signal_target < 2 or signal_target > Relays.MAX_TARGET:
             signal_target = Relays.DEFAULT_TARGET
-        var control: Dictionary = Relays.create(state["terrain"], signal_target, modern_mode, faction)
+        var control: Dictionary = Relays.create(state["terrain"], signal_target, modern_mode, faction, moved)
         if not control.is_empty():
             state["control"] = control
     if economy_mode:
-        var urban: Dictionary = Economy.create(state["terrain"], modern_mode)
+        var urban: Dictionary = Economy.create(state["terrain"], modern_mode, moved)
         if not urban.is_empty():
             if modern_mode and facility_progression:
                 urban[Progression.ENABLED] = true

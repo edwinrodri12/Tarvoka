@@ -11,6 +11,8 @@ from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
 WORKFLOW=(ROOT/'.github/workflows/tarvoka-3d-pages.yml').read_text()
+# The identity of the bundle left the workflow for a script of its own (e27135dd2).
+IDENTITY=(ROOT/'.github/scripts/tarvoka-studio-identity.sh').read_text()
 BROWSER=(ROOT/'tools/check_a08_shared_webgl.cjs').read_text()
 MODEL='scripts/ui/A08BomberV1.gd'
 FINISH='scripts/ui/A08InspectionFinishV110.gd'
@@ -24,7 +26,7 @@ def section(source,start,end):
     return textwrap.dedent(source[a:b])
 
 
-BUILD=section(WORKFLOW,"          bomber_source = Path(","          landing_adapter = Path(")
+BUILD=section(IDENTITY,"bomber_source = Path(","landing_adapter = Path(")
 PUBLIC=section(WORKFLOW,"                  if a08:\n","                  with fetch('index.pck', attempt) as response:")
 JS_LOCAL=section(BROWSER,'  const finish=manifest.a08_finish_source_sha256;','  const revision=manifest.a08.split(')
 JS_SERVED=section(BROWSER,"  for(const key of ['source_commit','bundle_sha256','a08','a08_source_sha256','a08_finish_source_sha256','a08_exhaust_source_sha256'])",'  const browser=await chromium.launch(')
@@ -486,10 +488,10 @@ for(const invalid of [{...end,draws:31},{...end,contexts:2},{...end,lost:1},null
         self.assertEqual(WORKFLOW.count('a08_finish_source_sha256: ${{ steps.studio_identity.outputs.a08_finish_source_sha256 }}'),1)
         self.assertEqual(WORKFLOW.count('EXPECTED_A08_FINISH: ${{ steps.studio_identity.outputs.a08_finish_source_sha256 }}'),1)
         self.assertEqual(WORKFLOW.count('EXPECTED_A08_FINISH: ${{ needs.build.outputs.a08_finish_source_sha256 }}'),2)
-        self.assertIn("output.write('a08_finish_source_sha256=' + info.get('a08_finish_source_sha256', '')",WORKFLOW)
+        self.assertIn("output.write('a08_finish_source_sha256=' + info.get('a08_finish_source_sha256', '')",IDENTITY)
         self.assertEqual(WORKFLOW.count('a08_exhaust_source_sha256: ${{ steps.studio_identity.outputs.a08_exhaust_source_sha256 }}'),1)
         self.assertEqual(WORKFLOW.count('EXPECTED_A08_EXHAUST: ${{ needs.build.outputs.a08_exhaust_source_sha256 }}'),2)
-        self.assertIn("output.write('a08_exhaust_source_sha256=' + info.get('a08_exhaust_source_sha256', '')",WORKFLOW)
+        self.assertIn("output.write('a08_exhaust_source_sha256=' + info.get('a08_exhaust_source_sha256', '')",IDENTITY)
 
 
 if __name__=='__main__': unittest.main()

@@ -64,6 +64,65 @@ func _worlds() -> void:
 			_check(_land(id,7,biome) == seen[0],"not repeatable %s %s" % [dims,biome])
 	_check(turned > 10 and mirrored > 10,"one symmetry only: %d turned, %d mirrored" % [turned,mirrored])
 
+# A match by points on a drawn map always has its buildings and its relays, even
+# where the usual cell of one of them is under water (26-dic), and both sides
+# have the same.
+func _points() -> void:
+	var known := [[3,"coastal",79584],[4,"desert",372718],[4,"archipelago",40120],[2,"winter",301185],[2,"winter",309104],
+		[2,"winter",412051],[2,"coastal",396213],[2,"desert",412051],[5,"winter",24413],[5,"winter",119441],[5,"coastal",174874]]
+	var moved := 0
+	for id in range(Rules.SIZES.size()):
+		for biome in Biomes.CHOICES:
+			known.append([id,biome,31+id*977])
+	for row in known:
+		var dims: Vector2i = Rules.SIZES[row[0]]
+		var what := "%s %s %d" % [dims,row[1],row[2]]
+		var land: Array = _land(row[0],row[2],row[1])
+		var drowned: bool = not Session.start([],land,0,false,true,true,true).has_all(["economy","control"])
+		moved += int(drowned)
+		_check(drowned or row[0] != 3 or row[2] != 79584,"the example is no longer one: "+what)
+		var board: Control = Board.new()
+		board.autosave_enabled = false
+		root.add_child(board)
+		board.new_game(W,true,false,true,true,true,true,0,row[2],dims,{},"clear",false,row[1],false,true)
+		var state: Dictionary = board.state
+		_check(state["terrain"] == land,"another map "+what)
+		_check(state.has_all(["economy","control"]),"something missing "+what)
+		if state.has_all(["economy","control"]):
+			var upside: bool = Conquest.Layout.turned(land)
+			var sites: Array = state["economy"]["sites"].map(func(site): return site["pos"])
+			var relays: Array = state["control"]["nodes"].map(func(node): return node["pos"])
+			_check(relays.size() == 4 and relays.all(func(cell): return cell not in sites and Conquest.Layout._across(cell,dims,upside) in relays),"relays %s %s" % [relays,what])
+			_check(state["economy"]["sites"].filter(func(site): return site["kind"] == "city").size() == 4,"cities "+what)
+			for site in state["economy"]["sites"]:
+				if site["owner"] == -1:
+					_check(Conquest.Layout._across(site["pos"],dims,upside) in sites,"unfair city %s %s" % [site,what])
+			_check(Codec.decode(Codec.encode(state)) == state,"not saved "+what)
+		board.free()
+	_check(moved > 5,"no map left a post in the water: %d" % moved)
+	# Conquest with relays: these never share the cell of a building or a unit.
+	var shared := 0
+	for scenario in range(7):
+		for id in range(Rules.SIZES.size()):
+			for biome in (["temperate"] if scenario < 4 else ["canyon","wetland","urban"]):
+				var dims: Vector2i = Rules.SIZES[id]
+				var seed: int = 55434+id
+				var what := "conquest %d %s %s" % [scenario,dims,biome]
+				var board: Control = Board.new()
+				board.autosave_enabled = false
+				root.add_child(board)
+				board.new_game(scenario,true,false,true,true,true,true,0,seed,dims,{},"clear",false,biome,true,true)
+				var state: Dictionary = board.state
+				var land: Array = state["terrain"]
+				var upside: bool = Conquest.Layout.turned(land)
+				var busy: Array = (state["economy"]["sites"]+state["units"]).map(func(piece): return piece["pos"])
+				var relays: Array = state.get("control",{}).get("nodes",[]).map(func(node): return node["pos"])
+				_check(relays.size() == 4 and relays.all(func(cell): return cell not in busy and Conquest.Layout._across(cell,dims,upside) in relays),"relays %s %s" % [relays,what])
+				for usual in Session.Relays.create(Scenarios.terrain(0,dims),5,true).get("nodes",[]):
+					shared += int(usual["pos"] in busy)
+				board.free()
+	_check(shared > 20,"no building on a usual cell of the relays: %d" % shared)
+
 func _formats() -> void:
 	for format in Commands.FORMATS:
 		for id in range(Rules.SIZES.size()):
@@ -144,9 +203,10 @@ func _screen() -> void:
 
 func _run() -> void:
 	_worlds()
+	_points()
 	_formats()
 	_battles()
 	await _screen()
 	if failures == 0:
-		print("PASS random worlds: fair and joined maps in every size and biome, all formats fit, saved exactly, everything rolls unless kept")
+		print("PASS random worlds: fair and joined maps in every size and biome, all formats fit, saved exactly, matches by points complete, everything rolls unless kept")
 	quit(0 if failures == 0 else 1)

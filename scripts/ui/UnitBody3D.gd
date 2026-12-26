@@ -172,7 +172,11 @@ func _place(part: int) -> Transform3D:
 func _carry() -> void:
 	if _model == null:
 		_find_parts()
-	var home: Transform3D = _anchor.global_transform.affine_inverse()
+	var home: Transform3D = _anchor.global_transform
+	if home.basis.determinant() == 0.0:
+		_awake = true # Shrunk to nothing: there is nowhere to carry it to.
+		return
+	home = home.affine_inverse()
 	var gone := Transform3D(Basis.from_scale(Vector3.ZERO),Vector3.ZERO)
 	var moved := false
 	for i in _nodes.size():

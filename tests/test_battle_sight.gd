@@ -39,6 +39,7 @@ func _go() -> void:
 	_nothing_is_told()
 	_dots()
 	_mist_lies_where_it_must()
+	_mountains()
 	await _changes()
 	_buildings()
 	_only_exploring_builds()
@@ -88,11 +89,12 @@ func _drawn(scene: Node3D) -> Array:
 	return out
 
 func _nothing_is_told() -> void:
-	var sight := _sight()
 	var random := RandomNumberGenerator.new()
 	random.seed = 43
 	for biome in Biomes.CHOICES:
 		for high in [true,false]:
+			# The second one looks at half a mountain.
+			var sight := _sight(Vector2i(6,5) if high else Vector2i(12,8))
 			_forget()
 			var one := _build(sight,biome,high)
 			var drawn := _drawn(one)
@@ -145,13 +147,15 @@ func _dots() -> void:
 			_check(is_equal_approx(twin.uv2_scale.x,Sight._frame.x) and is_equal_approx(twin.uv2_offset.y,Sight._frame.w),"a ground reads the picture of another board")
 	scene.free()
 
-# Triangles of the sheet of each tile.
+# Triangles of the sheet of each tile, without the curtains that hang from it.
 func _pieces(veil: Sight) -> Dictionary:
 	var out := {}
 	if veil.mesh == null:
 		return out
 	var faces: PackedVector3Array = veil.mesh.get_faces()
 	for i in range(0,faces.size(),3):
+		if absf((faces[i+1]-faces[i]).cross(faces[i+2]-faces[i]).y) < 0.0001:
+			continue
 		var middle: Vector3 = (faces[i]+faces[i+1]+faces[i+2])/(3.0*Terrain.CELL)
 		var cell := Vector2i(roundi(middle.x),roundi(middle.z))
 		out[cell] = out.get(cell,[])+[[faces[i],faces[i+1],faces[i+2]]]
@@ -186,12 +190,83 @@ func _mist_lies_where_it_must() -> void:
 					var spot := Vector2(cell)*Terrain.CELL+Vector2(x,z)
 					lowest = minf(lowest,_height(pieces[cell],spot)-Terrain.height_at(cells,cell,x,z))
 			_check(lowest > 0.06,"the sheet of %s cuts the ground: %.3f" % [cell,lowest])
+			# In one piece with the ones beside it.
+			for way: Vector2i in [Vector2i.RIGHT,Vector2i.DOWN]:
+				if not pieces.has(cell+way):
+					continue
+				for step in [-0.93,-0.41,0.07,0.52,0.88]:
+					var spot: Vector2 = (Vector2(cell)+Vector2(way)*0.5)*Terrain.CELL+Vector2(way.y,way.x)*step
+					var gap: float = _height(pieces[cell],spot-Vector2(way)*0.0004)-_height(pieces[cell+way],spot+Vector2(way)*0.0004)
+					_check(absf(gap) < 0.01,"the sheet is broken between %s and %s: %.3f" % [cell,cell+way,gap])
+		_curtains(_mist(scene),cells,pieces)
 		_check(_mist(scene).material_override.shader == Sight.MIST and _mist(scene).cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,"mist without shadow")
 		scene.free()
 	# All explored: no sheet at all.
 	var clear := _build({"explored":_around(Vector2i(8,6),99),"visible":_around(Vector2i(8,6),3)})
 	_check(_mist(clear).mesh == null,"no mist over a board without secrets")
 	clear.free()
+
+# Where the sheet leaves the land over a sea that is seen, it hangs to the water.
+func _curtains(veil: Sight, cells: Dictionary, pieces: Dictionary) -> void:
+	var hung := {}
+	var faces: PackedVector3Array = veil.mesh.get_faces()
+	for i in range(0,faces.size(),3):
+		if absf((faces[i+1]-faces[i]).cross(faces[i+2]-faces[i]).y) >= 0.0001:
+			continue
+		var low := minf(faces[i].y,minf(faces[i+1].y,faces[i+2].y))
+		var high := maxf(faces[i].y,maxf(faces[i+1].y,faces[i+2].y))
+		var middle := (faces[i].min(faces[i+1]).min(faces[i+2])+faces[i].max(faces[i+1]).max(faces[i+2]))*0.5/Terrain.CELL
+		var side := Vector2i(roundi(middle.x*2.0),roundi(middle.z*2.0))
+		hung[side] = hung.get(side,0)+1
+		_check(is_equal_approx(low,Terrain.WATER_LEVEL) and high > low+0.05,"the curtain at %s goes from %.2f to %.2f" % [side,low,high])
+	for cell: Vector2i in pieces:
+		if cells[cell]["kind"] == "water":
+			continue
+		for way: Vector2i in Sight.WAYS:
+			var water: bool = cells.has(cell+way) and cells[cell+way]["kind"] == "water"
+			_check(hung.get(cell*2+way,0) == (2 if water else 0),"curtain of %s towards %s: %d" % [cell,way,hung.get(cell*2+way,0)])
+			hung.erase(cell*2+way)
+	_check(hung.is_empty(),"curtains with nothing to hide: %s" % [hung])
+
+# A mountain on the border of the mist stands out of it whole: no ledge where
+# the known ends, and the sheet goes over its rock.
+func _mountains() -> void:
+	for biome in ["temperate","winter"]:
+		for high in [true,false]:
+			_forget()
+			var sight := _sight(Vector2i(12,8))
+			var scene := _build(sight,biome,high)
+			var cells: Dictionary = scene.get_meta("public_cells")
+			var reliefs: Dictionary = scene.get_meta(Mountains.RELIEF)
+			var pieces := _pieces(_mist(scene))
+			var looked := 0
+			for cell: Vector2i in reliefs:
+				var steps: int = reliefs[cell]["steps"]
+				for way: Vector2i in Sight.WAYS:
+					if not cells.has(cell+way) or sight["explored"].has(cell+way):
+						continue
+					looked += 1
+					for points: PackedVector3Array in reliefs[cell]["points"]:
+						for point: Vector3 in points:
+							var away: float = (Vector2(point.x,point.z)/Terrain.CELL-Vector2(cell)-Vector2(way)*0.5).dot(Vector2(way))
+							if absf(away) < 0.001:
+								var foot: float = Terrain.height_at(cells,cell,point.x-cell.x*Terrain.CELL,point.z-cell.y*Terrain.CELL)
+								_check(absf(point.y-foot) < 0.03,"%s, high %s: a ledge of %.2f in %s towards %s" % [biome,high,point.y-foot,cell,way])
+				if not pieces.has(cell):
+					continue
+				var lowest := INF
+				var rock: PackedFloat32Array = Terrain.rocky_ground(cells,cell,reliefs[cell])
+				for z in range(steps):
+					for x in range(steps):
+						# The two triangles of that part of the rock.
+						var at: int = z*(steps+1)+x
+						var fold: float = (rock[at+1]+rock[at+steps+1])*0.35
+						for half: Array in [[0.35,rock[at]],[0.65,rock[at+steps+2]]]:
+							var spot: Vector2 = (Vector2(cell)+(Vector2(x,z)+Vector2.ONE*float(half[0]))/steps-Vector2(0.5,0.5))*Terrain.CELL
+							lowest = minf(lowest,_height(pieces[cell],spot)-fold-0.3*float(half[1]))
+				_check(lowest > 0.06,"%s, high %s: the rock of %s comes through the mist: %.3f" % [biome,high,cell,lowest])
+			_check(looked >= 4,"%s: only %d borders with the mist" % [biome,looked])
+			scene.free()
 
 func _changes() -> void:
 	var here := _sight(Vector2i(6,5))

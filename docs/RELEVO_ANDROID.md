@@ -594,6 +594,17 @@ Repaso de cada pantalla, abierta con sus propios botones, en 1544 × 720 y 1280 
 - **Al medir en este PC.** Desde el código fuente, los sonidos se fabrican durante los primeros 14 s y meten tirones de hasta medio segundo; el APK los lleva hechos. El controlador Intel se queda colgado a veces al cerrar, con la prueba ya terminada: no es fallo del juego.
 - **Sin comprobar.** Nada de esto se ha probado en un teléfono.
 
+### Niebla sobre las montañas y mapas por puntos (26-dic, tarde)
+
+- **Montañas en la niebla.** Una montaña a medio descubrir salía cortada, con una repisa transparente en el borde. Ahora sale entera: la niebla sigue el suelo casilla a casilla, sube por la roca y baja como una cortina hasta el agua, así que ya no queda una franja oscura entre la niebla y el mar. Reconstruir el mapa tras mover cuesta lo mismo que antes (25–42 ms según el tamaño; antes 27–32). Lo hacen `BattleSight3D.gd` (`lay` y `spread`), `BattleStudioMountain3D.gd` y `mist.gdshader`; `test_battle_sight` tiene 9.357 comprobaciones.
+- **Mapas al azar sin edificios o sin repetidores.** En «mapa al azar», entre el 0,2 % y el 3 % de los mapas dejaba en el agua una casilla fija de edificio o de repetidor, y la partida empezaba sin ninguno. Ahora ese puesto pasa a la tierra más cercana de su mitad, igual para los dos bandos (`Scenarios.moved_posts`). Comprobados 1.080 mapas, 180 por tamaño: ninguno falla. El terreno no cambia: las semillas, los códigos de mapa y las partidas guardadas siguen valiendo.
+- **Repetidores dentro de un edificio.** Con el ejército de conquista (el que viene puesto) y «Control territorial», el repetidor y el edificio compartían casilla en casi todos los mapas de 10 × 8 y en cerca de la mitad de los de 24 × 18. Ya no ocurre en ningún escenario ni tamaño. `test_random_world` lo vigila.
+- **CI de 4b65978a0.** 136 en verde, 2 omitidos, 1 cancelado (la descarga del repositorio se quedó colgada en la máquina de GitHub) y 10 en rojo. Cuatro son los conocidos. Los otros seis eran de pruebas y herramientas:
+  - `city-v7-live-3d-zoom` y `fleet` miden los modelos reducidos, que ya no se usan: ahora los piden con `tests/reduced_models.gd`, igual que otras tres mediciones del cuartel general y del taller.
+  - `combined` y `motion` avisaban de una unidad retirada, encogida hasta cero (`det == 0`): corregido en `UnitBody3D._carry`.
+  - `engineer-live-battle` busca un texto exacto en `BattleTerrain3D.gd`, que ha vuelto a su sitio.
+  - `studio` usa una herramienta de A08 que buscaba la identidad en el flujo de trabajo; está en `.github/scripts/tarvoka-studio-identity.sh` desde e27135dd2.
+
 **Punto exacto de continuación:**
 0. Lo primero en la próxima sesión:
    - Mirar la CI de esta rama: solo se esperan los 4 fallos conocidos (`build` de páginas 3D, `launcher-native-qa` G11, `native` M04 y `pending-orders`).

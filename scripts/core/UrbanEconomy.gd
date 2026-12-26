@@ -43,7 +43,9 @@ const COSTS := {
 
 # Four towns (one held by each side, two contested) and two workshops,
 # all mirrored and walkable across the game's three current terrain maps.
-static func create(terrain: Array, modern_mode: bool = false) -> Dictionary:
+# "moved" are the posts that do not stand in their usual cell on this map
+# (Scenarios.moved_posts).
+static func create(terrain: Array, modern_mode: bool = false, moved: Dictionary = {}) -> Dictionary:
     var sites: Array = [
         {"kind":"city", "pos":Vector2i(2,1), "owner":0},
         {"kind":"city", "pos":Vector2i(7,1), "owner":1},
@@ -59,6 +61,8 @@ static func create(terrain: Array, modern_mode: bool = false) -> Dictionary:
         for site in sites:
             var old: Vector2i = site["pos"]
             site["pos"] = Vector2i(Scenarios.scale_x(old.x,grid_size), Scenarios.scale_y(old.y,grid_size))
+    for site in sites:
+        site["pos"] = moved.get(site["pos"],site["pos"])
     var money: int = MODERN_START_CREDITS if modern_mode else START_CREDITS
     var economy := {"credits":[money, money], "turn":0, "next_unit":1, "sites":sites}
     if modern_mode:
