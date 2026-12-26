@@ -833,6 +833,10 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
     var best_cell := Vector2i(-1,-1)
     var best_kind := ""
     var weather: String = Weather.from_state(knowledge)
+    var parties: Array = []
+    # What somebody can already get: a site too far away to equal it is not
+    # worth measuring. On the largest maps that is nearly all of them.
+    var assured := -99999999
     for unit in friends:
         if not Economy.can_capture(unit) or not Turns.can_move(unit,faction):
             continue
@@ -855,6 +859,15 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
                 candidates.append(cell)
         if candidates.is_empty():
             continue
+        var stride := 0
+        for cell in candidates:
+            stride = maxi(stride,_straight(unit["pos"],cell))
+        var cheapest := 99
+        for cost in _terrain_cost_lookup("ground",Logistics.road_fast(unit),weather,Weather.traction(unit)).values():
+            if int(cost) >= 0:
+                cheapest = mini(cheapest,int(cost))
+        var party := {"unit":unit,"blockers":blockers,"reachable":reachable,"cells":candidates,"goals":[]}
+        var nearest: Dictionary = {}
         for site in knowledge["economy"]["sites"]:
             if int(site.get("owner",-1)) == faction:
                 continue
@@ -865,22 +878,26 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
                 continue
             if claims.has(target) or target in blockers:
                 continue
-            var route: Dictionary = _cached_objective_route(route_cache,knowledge["terrain"],target,blockers,weather,Weather.traction(unit),Logistics.road_fast(unit),site.kind=="shipyard")
-            var current_cost: int = int(route.get(unit["pos"],999999))
-            if current_cost == 0 or current_cost >= 999999:
+            # The most it could be worth: straight there, by the best ground.
+            var steps: int = maxi(0,_straight(unit["pos"],target)-stride-int(site["kind"] == "shipyard"))
+            var least: int = ceili(steps*cheapest/2.0)
+            var goal := {"site":site,"steps":steps,"most":100000-least*100+(15000 if site["kind"] == "city" else 10000)+(50000 if least == 0 else 0)}
+            party["goals"].append(goal)
+            if nearest.is_empty() or steps < nearest["steps"]:
+                nearest = goal
+        if not nearest.is_empty():
+            parties.append(party)
+            assured = maxi(assured,_best_advance(party,nearest["site"],knowledge["terrain"],weather,route_cache,-99999999,Vector2i(-1,-1),faction)["score"])
+    for party in parties:
+        for goal in party["goals"]:
+            if goal["most"] < maxi(best_score,assured):
                 continue
-            for destination in candidates:
-                if not route.has(destination) or int(route[destination]) >= current_cost:
-                    continue
-                var score: int = 100000 - int(route[destination])*100 - int(reachable[destination])*3
-                score += 15000 if site["kind"] == "city" else 10000
-                if int(route[destination]) == 0:
-                    score += 50000
-                if score > best_score or (score == best_score and _prefer_cell(destination,best_cell,faction)):
-                    best_score = score
-                    best_id = str(unit["id"])
-                    best_cell = destination
-                    best_kind = str(site["kind"])
+            var advance: Dictionary = _best_advance(party,goal["site"],knowledge["terrain"],weather,route_cache,best_score,best_cell,faction)
+            if advance["found"]:
+                best_score = advance["score"]
+                best_cell = advance["cell"]
+                best_id = str(party["unit"]["id"])
+                best_kind = str(goal["site"]["kind"])
     if best_id.is_empty():
         return idle
     var order: Dictionary = Session.move(state,best_id,best_cell)
@@ -891,6 +908,28 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
     order["unit_id"] = best_id
     order["destination"] = best_cell
     return order
+
+static func _straight(from: Vector2i, to: Vector2i) -> int:
+    return absi(from.x-to.x)+absi(from.y-to.y)
+
+# The best stop of a unit on its way to a site, if it beats the one given.
+static func _best_advance(party: Dictionary, site: Dictionary, terrain: Array, weather: String, route_cache: Dictionary, best_score: int, best_cell: Vector2i, faction: int) -> Dictionary:
+    var unit: Dictionary = party["unit"]
+    var result := {"found":false,"score":best_score,"cell":best_cell}
+    var route: Dictionary = _cached_objective_route(route_cache,terrain,site["pos"],party["blockers"],weather,Weather.traction(unit),Logistics.road_fast(unit),site["kind"] == "shipyard")
+    var current_cost: int = int(route.get(unit["pos"],999999))
+    if current_cost == 0 or current_cost >= 999999:
+        return result
+    var reachable: Dictionary = party["reachable"]
+    var bonus: int = 115000 if site["kind"] == "city" else 110000
+    for destination in party["cells"]:
+        var left: int = int(route.get(destination,999999))
+        if left >= current_cost:
+            continue
+        var score: int = bonus-left*100-int(reachable[destination])*3+(50000 if left == 0 else 0)
+        if score > result["score"] or (score == result["score"] and _prefer_cell(destination,result["cell"],faction)):
+            result = {"found":true,"score":score,"cell":destination}
+    return result
 
 # Tactical one-step lookahead for a guaranteed elimination:
 # use the legitimate move action and then check if the already observed

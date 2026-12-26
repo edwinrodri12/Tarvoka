@@ -10,7 +10,7 @@ Qué falta para poder vender el juego. Parte de la rama `claude/f1-f2-fog-mobili
 | Área | Estado | Qué falta |
 | --- | --- | --- |
 | Reglas de combate | 95 % | Rondas de prueba con personas |
-| IA y dificultad | 93 % | Velocidad en mapas de 48 × 36; probar los niveles con personas |
+| IA y dificultad | 94 % | Probar los niveles con personas y medir el turno del rival en el S23 |
 | Economía, evolución y poderes | 92 % | Confirmar el equilibrio jugando |
 | Historia (50 capítulos) | 91 % | Aprobación del nuevo final, escenas animadas y partida completa de una persona. Las misiones 25, 27, 28 y 44 tienen solución comprobada, pero el jugador automático no las gana solo |
 | Escaramuza y mapas | 95 % | Prueba en teléfono de los tamaños grandes |
@@ -21,7 +21,7 @@ Qué falta para poder vender el juego. Parte de la rama `claude/f1-f2-fog-mobili
 | Interfaz y accesibilidad | 92 % | Lector de pantalla; tira de avisos a pantalla completa. Los tres tamaños de texto ya funcionan en todas las pantallas |
 | Idiomas | 5 % | Solo hay español; los textos no están preparados para traducirse |
 | Música y efectos | 85 % | Aprobación de 41 de las 43 pistas |
-| Rendimiento y memoria | 88 % | Medir en el S23; tamaño del APK (156 MB). En ordenador ya no hay pausas al mover, disparar ni ver una unidad por primera vez |
+| Rendimiento y memoria | 90 % | Medir en el S23; tamaño del APK (156 MB). En ordenador no hay pausas al mover, disparar ni ver una unidad por primera vez, y la memoria no crece tras 30 rondas y 16 aperturas |
 | Guardado | 97 % | Probar en teléfonos reales la copia de uno a otro. Ya hay una ranura automática, cinco a mano y copia del progreso |
 | Originalidad y derechos | 70 % | Ver «Derechos» |
 | Google Play | 25 % | Ver «Google Play» |
@@ -37,11 +37,10 @@ Horas de trabajo del asistente, calculadas por los bloques de esta rama (de 1 a 
 | Trabajo | Horas |
 | --- | --- |
 | Terminar la revisión minuciosa | 3–5 |
-| IA más rápida en mapas de 48 × 36 | 1–3 |
 | Android 16, 16 KB y AAB sobre la versión actual | 4–8 |
 | Corregir lo que salga en el S23 | 4–8 |
 | Ficha de la tienda y política de privacidad | 2–3 |
-| **Total** | **14–27** |
+| **Total** | **13–24** |
 | Aparte, si se decide: inglés (más de 2.200 líneas) | 8–14 |
 | Aparte: escenas animadas de la historia | 6–10 |
 | Aparte: anuncios reales, con la cuenta de Edwin | 3–5 |

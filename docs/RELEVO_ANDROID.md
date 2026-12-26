@@ -645,7 +645,7 @@ Tocar una unidad, elegir destino y confirmar rehacía casi todo, aunque no hubie
 - **Dos pruebas al día.** `test_r1_site_template_cache` y `test_r1_static_mesh_batching` buscaban las maquetas de los edificios en una batalla normal, que desde eec5b9c99 ya no las fabrica. Ahora las piden.
 - **Repaso de pantallas.** En la Academia, el botón que pide la lección va el primero: con la letra más grande quedaba fuera de la vista. En el centro de mando, «Evolución y poderes» solo se pone verde con el poder listo. La fragata, que se veía más corta que la corbeta, queda entre esta y el destructor.
 - **Carreteras de un carril.** En los mapas «Todo al azar», los caminos que corrían juntos formaban manchas de asfalto. La tercera edición del generador los deja en una casilla. Las partidas guardadas conservan su mapa. Los códigos de mapa y las partidas por Wi-Fi de un APK anterior piden la misma versión.
-- **IA en mapas grandes.** Veterano contra Soldado: en 40 × 30 gana 8 de 8, en 29–38 rondas. En 48 × 36 gana 3 de 8 en 40 rondas y en las otras 5 va muy por delante. Busca el contacto y conquista también en los mapas mayores. En 48 × 36, con este PC libre, cada orden tarda entre 0,22 y 0,29 s de media y la más lenta entre 2 y 2,5 s.
+- **IA en mapas grandes.** Veterano contra Soldado: en 40 × 30 gana 8 de 8, en 29–38 rondas. En 48 × 36 gana 3 de 8 en 40 rondas y en las otras 5 va muy por delante. Busca el contacto y conquista también en los mapas mayores. En 48 × 36, con 60 unidades, el turno entero del rival se piensa en 0,9–1,7 s en este PC (antes 2,7–4,8 s) y la orden más lenta pasa de 1,1 a 0,1 s. Decide exactamente lo mismo: al buscar qué edificio tomar, ya no mide los que quedan demasiado lejos para compensar.
 - **Memoria.** Partida de 24 × 18 en calidad de móvil, en este PC: 189 MB propios y 122 MB de vídeo. No crece tras 30 rondas, 8 aperturas de batalla y 8 capítulos de historia. Falta medirla en el S23.
 - **Botones.** Pulsados todos los de los menús, los ajustes, la batalla y el centro de mando: ninguno se queda sin hacer nada.
 - **CI de ca8af79e0.** 148 en verde, 2 omitidos y los 4 fallos conocidos. `contract` y `navigation` vuelven a pasar.
@@ -660,5 +660,5 @@ Tocar una unidad, elegir destino y confirmar rehacía casi todo, aunque no hubie
    - Seguir el orden de «Cuánto falta» en [AUDITORIA_COMERCIAL_43.md](AUDITORIA_COMERCIAL_43.md).
 1. Prueba de Edwin en el S23: pausas, batería, memoria, tamaños grandes, niveles de dificultad, final del C50, misiones 4, 5, 11, 18, 41, 25, 27, 28 y 44, y Wi-Fi con dos teléfonos.
 2. Decisiones de la auditoría y de la venta: requisitos de Google Play, idiomas, derechos, pistas de música, anuncios y Nudo Ocho.
-3. IA en 40 × 30 y 48 × 36: decide bien; medir y bajar el tiempo de cada orden.
+3. IA en 48 × 36: medir en el S23 cuánto tarda el turno del rival.
 4. Batalla en negro con OpenGL ES 3.0. En mapas de 48 × 36, confirmar una orden aún cuesta unos 100 ms en este PC.
