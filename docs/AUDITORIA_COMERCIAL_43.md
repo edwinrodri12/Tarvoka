@@ -10,7 +10,7 @@ Qué falta para poder vender el juego. Parte de la rama `claude/f1-f2-fog-mobili
 | Área | Estado | Qué falta |
 | --- | --- | --- |
 | Reglas de combate | 95 % | Rondas de prueba con personas |
-| IA y dificultad | 92 % | Mapas de 40 × 30 y mayores; probar los niveles con personas |
+| IA y dificultad | 93 % | Velocidad en mapas de 48 × 36; probar los niveles con personas |
 | Economía, evolución y poderes | 92 % | Confirmar el equilibrio jugando |
 | Historia (50 capítulos) | 91 % | Aprobación del nuevo final, escenas animadas y partida completa de una persona. Las misiones 25, 27, 28 y 44 tienen solución comprobada, pero el jugador automático no las gana solo |
 | Escaramuza y mapas | 95 % | Prueba en teléfono de los tamaños grandes |
@@ -37,12 +37,11 @@ Horas de trabajo del asistente, calculadas por los bloques de esta rama (de 1 a 
 | Trabajo | Horas |
 | --- | --- |
 | Terminar la revisión minuciosa | 3–5 |
-| IA en mapas de 40 × 30 y mayores | 2–4 |
-| Pruebas que aún no corren en la integración continua | 2–3 |
+| IA más rápida en mapas de 48 × 36 | 1–3 |
 | Android 16, 16 KB y AAB sobre la versión actual | 4–8 |
 | Corregir lo que salga en el S23 | 4–8 |
 | Ficha de la tienda y política de privacidad | 2–3 |
-| **Total** | **17–31** |
+| **Total** | **14–27** |
 | Aparte, si se decide: inglés (más de 2.200 líneas) | 8–14 |
 | Aparte: escenas animadas de la historia | 6–10 |
 | Aparte: anuncios reales, con la cuenta de Edwin | 3–5 |
@@ -55,7 +54,7 @@ Lista AW-01 a AW-30 de `GAME_DESIGN.md`. ✔ resuelta y con prueba automática; 
 
 | Crítica | | Situación |
 | --- | --- | --- |
-| 01 IA que solo persigue | ◐ | Captura, defiende, se retira, reabastece y transporta. Floja en mapas muy grandes |
+| 01 IA que solo persigue | ✔ | Captura, defiende, se retira, reabastece y transporta. En 40 × 30 y 48 × 36 también busca el contacto y conquista: Veterano gana 11 de 16 duelos a Soldado y va por delante en los otros 5 |
 | 02 IA tramposa con niebla | ✔ | Decide con lo que ve su bando |
 | 03 Dificultad por ventajas | ✔ | Cuatro niveles. En escaramuza solo cambia cómo decide el rival. En la historia cambian las rondas y su ataque, y la misión lo dice antes de empezar. Medido en [DIFICULTAD_43.md](DIFICULTAD_43.md) |
 | 04 Perder una misión larga | ✔ | Autoguardado, puntos de control y deshacer el último movimiento |

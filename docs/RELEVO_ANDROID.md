@@ -643,6 +643,10 @@ Tocar una unidad, elegir destino y confirmar rehacía casi todo, aunque no hubie
 - **Pruebas.** `test_story_civilians` (505 comprobaciones, con ventana y sin ella) recorre los dos capítulos en el mapa viejo y en el nuevo. Las capturas de C04 y C05 mueven ahora el reloj a mano.
 - **Barridos.** 299 pruebas sobre 1e6417f7d y 575 sobre eec5b9c99, y las 31 de la historia sobre este bloque. Ningún defecto del juego: quedan los fallos ya conocidos y las pruebas que necesitan argumentos o variables de entorno. `test_lan_restore_menu` choca por el puerto en paralelo y pasa sola.
 - **Dos pruebas al día.** `test_r1_site_template_cache` y `test_r1_static_mesh_batching` buscaban las maquetas de los edificios en una batalla normal, que desde eec5b9c99 ya no las fabrica. Ahora las piden.
+- **Repaso de pantallas.** En la Academia, el botón que pide la lección va el primero: con la letra más grande quedaba fuera de la vista. En el centro de mando, «Evolución y poderes» solo se pone verde con el poder listo. La fragata, que se veía más corta que la corbeta, queda entre esta y el destructor.
+- **IA en mapas grandes.** Veterano contra Soldado: en 40 × 30 gana 8 de 8, en 29–38 rondas. En 48 × 36 gana 3 de 8 en 40 rondas y en las otras 5 va muy por delante. Busca el contacto y conquista también en los mapas mayores. En 48 × 36, con este PC libre, cada orden tarda entre 0,22 y 0,29 s de media y la más lenta entre 2 y 2,5 s.
+- **CI de ca8af79e0.** 148 en verde, 2 omitidos y los 4 fallos conocidos. `contract` y `navigation` vuelven a pasar.
+- **Flujo nuevo.** `regression-43.yml` ejecuta las 61 pruebas de `tests/regression_43.txt`, que ningún otro ejecutaba. Al añadir una prueba nueva, apuntarla ahí.
 - **Sin comprobar.** Nada de esto se ha visto en un teléfono.
 
 **Punto exacto de continuación:**
@@ -652,6 +656,5 @@ Tocar una unidad, elegir destino y confirmar rehacía casi todo, aunque no hubie
    - Seguir el orden de «Cuánto falta» en [AUDITORIA_COMERCIAL_43.md](AUDITORIA_COMERCIAL_43.md).
 1. Prueba de Edwin en el S23: pausas, batería, memoria, tamaños grandes, niveles de dificultad, final del C50, misiones 4, 5, 11, 18, 41, 25, 27, 28 y 44, y Wi-Fi con dos teléfonos.
 2. Decisiones de la auditoría y de la venta: requisitos de Google Play, idiomas, derechos, pistas de música, anuncios y Nudo Ocho.
-3. IA: mapas de 40 × 30 o mayores.
-4. Pruebas que ningún flujo de GitHub ejecuta: añadirlas en un commit aparte.
-5. Batalla en negro con OpenGL ES 3.0. En mapas de 48 × 36, confirmar una orden aún cuesta unos 100 ms en este PC.
+3. IA en 40 × 30 y 48 × 36: decide bien; medir y bajar el tiempo de cada orden.
+4. Batalla en negro con OpenGL ES 3.0. En mapas de 48 × 36, confirmar una orden aún cuesta unos 100 ms en este PC.
