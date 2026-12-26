@@ -50,7 +50,7 @@ func _run()->void:
     board.state.economy.turn=4
     board.state.erase("opening")
     app._open_command_menu()
-    _button(menu,"EVOLUCIÓN").pressed.emit()
+    _button(menu,"✦  EVOLUCIÓN").pressed.emit()
     await process_frame
     assert(menu.tabs.current_tab==4)
     var before:Dictionary=board.state.duplicate(true)

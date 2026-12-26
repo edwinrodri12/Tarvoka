@@ -1811,9 +1811,11 @@ func _refresh_evolution(commands:VBoxContainer,state:Dictionary,viewer:int)->voi
         evolution_body=_add_page("Evolución")
     _clear(evolution_body)
     var power:Dictionary=Powers.describe(state) if viewer==state.faction else {}
-    var caption:String="EVOLUCIÓN  ·  PODER LISTO" if power.get("ready",false) else "EVOLUCIÓN Y PODERES"
-    var access:Button=_action(commands,caption,_open_command_tab.bind(4))
-    Chrome.emphasize(access,"success")
+    # It stands out from the other orders only when there is a power to use.
+    var ready:bool=power.get("ready",false)
+    var access:Button=_action(commands,"✦  EVOLUCIÓN  ·  PODER LISTO" if ready else "✦  EVOLUCIÓN Y PODERES",_open_command_tab.bind(4))
+    if ready:
+        Chrome.emphasize(access,"success")
     if power.is_empty():
         _description(evolution_body,"Turno rival en curso")
         return
