@@ -26,6 +26,7 @@ var told := {}
 var strange := {}
 var seen := {}
 var fallen := {}
+var found := {}
 
 func _initialize() -> void:
 	_go.call_deferred()
@@ -93,12 +94,13 @@ func _pos(state: Dictionary, id: String) -> Vector2i:
 			return unit["pos"]
 	return Vector2i(-1,-1)
 
-func _open(label: String, seed_number: int, biome: String, weather: String, fog: bool, screened: bool = true) -> void:
+func _open(label: String, seed_number: int, biome: String, weather: String, fog: bool, screened: bool = true, crowded: bool = true) -> void:
 	var size := Vector2i(24,18)
 	board.new_game(Scenarios.WORLD_SCENARIO_ID,true,fog,false,true,true,true,0,seed_number,size,{"0":"alianza_norte","1":"pacto_escarlata"},weather,false,biome,true,true)
-	board.state["units"] = _army(size)
-	# There is not always so much water.
-	_check(board.state["units"].filter(func(unit): return unit["role"] not in SHIPS).size() == 56,label+": the whole army is there (%d)" % board.state["units"].size())
+	if crowded:
+		board.state["units"] = _army(size)
+		# There is not always so much water.
+		_check(board.state["units"].filter(func(unit): return unit["role"] not in SHIPS).size() == 56,label+": the whole army is there (%d)" % board.state["units"].size())
 	if fog:
 		board.state = Vision.update_exploration(board.state)
 	board.ai_enabled = true
@@ -151,6 +153,26 @@ func _fight(label: String, orders: int, turns: int) -> void:
 		await _watch(label+", turn of the rival",func(): return board._ai_running or board.telling() or view.last_look(),1500)
 		if board.state["winner"] != -1:
 			return
+
+# The usual start sees a corner of the map: what is found later, a hill, a road,
+# a wood, an air or a naval base, has been announced as well.
+func _find(seed_number: int, biome: String) -> void:
+	Warmup._met.clear()
+	await _open(biome+" in the fog",seed_number,biome,"clear",true,false,false)
+	var state: Dictionary = board.state.duplicate(true)
+	var known: int = state["explored"]["0"].size()
+	for y in 18:
+		for x in 24:
+			if Vector2i(x,y) not in state["explored"]["0"]:
+				state["explored"]["0"].append(Vector2i(x,y))
+	board.state = state
+	view._refresh_from_board()
+	await process_frame
+	_check(known < 200 and Warmup.strange(view.preview) == 0,"%s: %d cells known, %d new paints in the rest" % [biome,known,Warmup.strange(view.preview)])
+	for what in ["MacizosErosionadosContinuosV7","CaminosVisibles","BosqueInstanciado3D","EdificioFinal_*"]:
+		found[what] = found.get(what,0)+view.preview.find_children(what,"",true,false).size()
+	view.close_view()
+	await process_frame
 
 # A camp is knocked down and another one is put up.
 func _camps() -> void:
@@ -220,6 +242,12 @@ func _go() -> void:
 	await process_frame
 	await process_frame
 	_check(view.visible and not _covered(),"the same battle again opens at once")
+	view.close_view()
+	await process_frame
+	for map in [[601,"desert"],[733,"canyon"],[601,"coastal"],[733,"tropical"]]:
+		await _find(map[0],map[1])
+	for what in found:
+		_check(found[what] > 0,what+" has been found in the fog")
 	for name in ["CursorInspeccionSinOrden","Particulas"]:
 		_check(seen.has(name),name+" has been seen")
 	for what in strange:

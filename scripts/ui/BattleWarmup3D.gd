@@ -15,6 +15,9 @@ const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
 const Sight = preload("res://scripts/ui/BattleSight3D.gd")
 const Submarine = preload("res://scripts/ui/M06SubmarineV1.gd")
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
+const Mountain = preload("res://scripts/ui/BattleStudioMountain3D.gd")
+const Woods = preload("res://scripts/ui/BattleWoods3D.gd")
+const Building = preload("res://scripts/ui/FinishedBuilding3D.gd")
 const UNIT := preload("res://assets/shaders/finished_unit.gdshader")
 const FLAT := BaseMaterial3D.SHADING_MODE_UNSHADED
 const ALPHA := BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -222,6 +225,7 @@ static func specks(world: Node) -> Array[GeometryInstance3D]:
 		var remembered := _speck(StandardMaterial3D.new())
 		Sight.remember(remembered)
 		out.append(remembered)
+		out.append_array(_in_the_fog())
 	var fresh: Array[GeometryInstance3D] = []
 	for speck in out:
 		if unseen(speck):
@@ -230,6 +234,24 @@ static func specks(world: Node) -> Array[GeometryInstance3D]:
 		else:
 			speck.free()
 	return fresh
+
+# What the fog may still hide when a battle opens: the first hill, road or wood,
+# and the two buildings with glass or water of their own. They are found in the
+# middle of an order, and the hill alone held the picture for most of a second.
+static func _in_the_fog() -> Array[GeometryInstance3D]:
+	var out: Array[GeometryInstance3D] = [
+		_speck(Mountain._material("temperate",false,true)),
+		_speck(Mountain._material("temperate",true,true)),
+		_speck(Sight.twin(Terrain._look("asphalt",false,""))),
+		_speck(Woods._material("temperate",true),true)]
+	out[1].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for kind_of_site in ["airbase","naval_base"]:
+		var site: MeshInstance3D = Building.build(kind_of_site,1,-1)
+		if site != null:
+			for paint in paints(site):
+				out.append(_speck(paint))
+			site.free()
+	return out
 
 # The list above has all that units can show.
 static func _besides_units(node: Node, out: Array) -> Array:
