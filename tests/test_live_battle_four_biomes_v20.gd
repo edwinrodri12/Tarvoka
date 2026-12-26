@@ -19,6 +19,7 @@ const Framebuffer = preload("res://scripts/ui/NativeFramebuffer3D.gd")
 const SurfaceFinish = preload("res://scripts/ui/TerrainSurfaceFinish3D.gd")
 
 func _initialize() -> void:
+    preload("res://tests/reduced_models.gd").units()
     call_deferred("_run")
 
 func _check_native_presence_and_resolution() -> void:

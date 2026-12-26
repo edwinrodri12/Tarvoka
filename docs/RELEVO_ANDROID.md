@@ -565,6 +565,7 @@ Repaso de cada pantalla, abierta con sus propios botones, en 1544 × 720 y 1280 
 - **Niveles de dificultad.** Con letra muy grande salía «SOLDAD» y «ESTRATE».
 - **Editor.** Se abre con el mapa entero y la cuadrícula puesta. Antes quedaban fuera casi cuatro columnas y la cuadrícula desaparecía al segundo trazo. Dibujarla en 48 × 36 baja de 189 a 3,8 ms (`test_map_editor_view`).
 - **Sin comprobar en un teléfono.** Falta decidir si «Grande» debe ser el tamaño inicial en teléfonos.
+
 ### Movimiento en la historia, niebla, montañas y unidades apoyadas (25-dic, tarde)
 
 - **Historia y Academia en movimiento (5b940d8b4).** Las unidades marchan, giran, disparan y caen a la vista en los 50 capítulos y en la Academia, con sus sonidos, y el último golpe se ve antes del informe. También se ven en todos los modos los poderes de los líderes, las reparaciones y la pérdida de vida por falta de combustible. Nada de esto entra en el estado guardado. Pruebas: `test_story_motion` (72.758 comprobaciones) y `test_story_motion_screens` (191).
@@ -575,13 +576,30 @@ Repaso de cada pantalla, abierta con sus propios botones, en 1544 × 720 y 1280 
 - **Comprobado.** Para 5b940d8b4, 448 pruebas en este PC: solo fallos ya conocidos. Para las unidades apoyadas, solo las 24 pruebas más cercanas y `test_ground_details`, todas bien.
 - **Sin comprobar.** Regresión completa de las unidades apoyadas, decisiones de la IA contra la referencia, compilación de todos los scripts, las tres pruebas al estilo de la CI, la CI de estos commits y cualquier teléfono.
 
+### Batallas sin pausas y modelos definitivos en todas las calidades (26-dic)
+
+- **Escaramuza en movimiento (b5d9b39ab).** Lanzacohetes, antiaérea y aviones recorren su camino y rodean las montañas. Antes el rival aparecía en su destino.
+- **Turno rápido del rival (8e1488fbc).** Se cuenta sobre el mapa, también con niebla y con varios rivales, y un toque lo salta. `test_told_turn` (702 comprobaciones). En este PC los turnos más largos duran entre 3,8 y 6,2 s.
+- **Comprobado hasta ahí.** Regresión de 350 pruebas sobre 4f4c8e74e y de 389 sobre 8e1488fbc: solo fallos conocidos. Las decisiones de la IA coinciden con la referencia. CI de 8e1488fbc: 136 en verde, 2 omitidos y los 4 fallos conocidos. APK de ese commit entregado en Descargas (ejecución 51882650087).
+- **Una malla por unidad.** Las 36 unidades vienen hechas de antemano, con su acabado definitivo y animadas por el mismo código. Con 72 unidades de los 36 tipos, abrir la batalla baja de 59 a 6 s y cada fotograma, de 156–206 a 17–24 ms. Cómo funcionan, cómo se hornean y qué hace Godot 4.3 con ellas: `docs/MODELOS_DE_UNIDADES.md`.
+- **Las mejores versiones en todas las calidades.** La calidad normal y el ahorro de batería usan ya las mismas unidades y edificios que la alta: de 60–72 a 17–18 ms por fotograma, y abrir baja de 13 a 5,5 s. A cambio, la memoria de vídeo sube de 51 a 104 MB. Los modelos reducidos solo se usan si falta un archivo; sus pruebas empiezan con `tests/reduced_models.gd`.
+- **Pausa al ver algo por primera vez.** La tarjeta gráfica compila un programa por cada tipo de pintura, y eso paraba la imagen hasta un tercio de segundo. Ahora se dibuja una mota de cada tipo detrás de la pantalla de carga (`BattleWarmup3D.gd`). En una partida pequeña, la carga dura unos 9 s la primera vez tras instalar y 2,3 s las siguientes.
+- **Capítulos.** Se abren y se cierran detrás de una ficha con el título y las órdenes (`StoryCurtain.gd`, `ChapterCard.gd`), que responde al toque al instante. Con las unidades nuevas, el capítulo 9 pasa de 82 a 18 ms por fotograma.
+- **Tablero plano escondido.** El capítulo 1 y la Academia seguían dibujando el tablero 2D antiguo debajo del mapa 3D. Sin él, el capítulo 1 pasa de 28 a 16,5 ms por fotograma (`TouchBoard.covered`).
+- **Tienda, Arsenal y miniaturas.** Enseñan las mismas unidades que la batalla. El tanque tarda 0,12 s en aparecer en vez de 2 s. Las miniaturas son nuevas, sin techos quemados por la luz.
+- **Piezas mal hechas.** El tanque y la guerra electrónica se veían casi negros porque sus piezas recibían la luz por dentro. También había techos y ruedas huecos. Las fábricas originales no se han tocado.
+- **Caídas de aviones.** El caza desaparecía un cuarto de segundo al recibir el disparo, el dron explotado dejaba su sombra en el suelo y el bombardero caía sin fuego. Corregido.
+- **Letreros invisibles.** Un texto cuya caja es más baja que una línea no se dibuja: por eso no se veía «CAPÍTULO NN · FACCIÓN».
+- **Pruebas nuevas.** `test_finished_units` (9.676 comprobaciones con ventana), `test_battle_warmup` (779) y `test_story_curtain` (166; necesita perfil aislado).
+- **Al medir en este PC.** Desde el código fuente, los sonidos se fabrican durante los primeros 14 s y meten tirones de hasta medio segundo; el APK los lleva hechos. El controlador Intel se queda colgado a veces al cerrar, con la prueba ya terminada: no es fallo del juego.
+- **Sin comprobar.** Nada de esto se ha probado en un teléfono.
+
 **Punto exacto de continuación:**
 0. Lo primero en la próxima sesión:
    - Mirar la CI de esta rama: solo se esperan los 4 fallos conocidos (`build` de páginas 3D, `launcher-native-qa` G11, `native` M04 y `pending-orders`).
-   - Comparar las decisiones de la IA con la referencia 4 contra 4 (`53bb8d64ff6da657393c897db4c95101`) y pasar la regresión completa.
-   - Mirar en la historia los civiles y convoyes sobre carretera y edificios; su altura cambió y no se ha visto en imagen.
-   - Escaramuza: el lanzacohetes, el antiaéreo móvil y el caza del rival aparecen en su destino sin recorrer el camino, y los del jugador van en línea recta atravesando montañas (`DRIVER_ROUTE` en `BattlePublicMotion3D.gd`). En el turno rápido del rival no se anima nada; la historia ya tiene la solución (`ActionTimeline`, `quick_show`).
-   - Actualizar la descripción de la PR #1867, hacer el APK nuevo y dar a Edwin el informe por áreas con porcentajes.
+   - Campamentos: cada uno cuesta de 65 a 103 dibujos y puede haber tres por bando. Se pueden hornear como las unidades.
+   - Reconstruir la escena después de mover cuesta de 43 a 126 ms, y abrir la batalla tiene un paso de 1 s seguido.
+   - Dar a Edwin el informe por áreas con porcentajes y las decisiones pendientes.
 1. Prueba de Edwin en el S23: pausas, batería, memoria, tamaños grandes, niveles de dificultad, final del C50, misiones 11, 18, 41, 25, 27, 28 y 44, y Wi-Fi con dos teléfonos.
 2. Decisiones de la auditoría y de la venta: requisitos de Google Play, idiomas, derechos, pistas de música, anuncios y Nudo Ocho.
 3. IA: mapas de 40 × 30 o mayores.

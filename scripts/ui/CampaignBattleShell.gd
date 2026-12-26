@@ -17,6 +17,7 @@ const Interlude = preload("res://scripts/ui/CampaignInterlude.gd")
 const Finale = preload("res://scripts/ui/CampaignFinale.gd")
 const Help = preload("res://scripts/core/CampaignHelp.gd")
 const AdBreak = preload("res://scripts/ui/AdBreak.gd")
+const Curtain = preload("res://scripts/ui/StoryCurtain.gd")
 const Level = preload("res://scripts/core/CampaignLevel.gd")
 const Picker = preload("res://scripts/ui/DifficultyPicker.gd")
 const SafeDialogs = preload("res://scripts/ui/EmbeddedDialogSafeLayout.gd")
@@ -153,10 +154,13 @@ func _ready() -> void:
 		var entrance: Dictionary = get_tree().get_meta(ENTRANCE)
 		get_tree().remove_meta(ENTRANCE)
 		if entrance["chapter"] == chapter:
-			if AdBreak.due(): # This scene is still being put together.
-				AdBreak.take.call_deferred(get_parent(),_enter.bind(entrance["story"]))
-			else:
-				_enter(entrance["story"])
+			Curtain.after(_come_in.bind(entrance["story"]))
+
+func _come_in(story: bool) -> void:
+	if AdBreak.due(): # This scene is still being put together.
+		AdBreak.take.call_deferred(get_parent(),_enter.bind(story))
+	else:
+		_enter(story)
 
 # Leaves word for the chapter about to open: it starts on its own, after its
 # introduction when it has never been played.
@@ -191,7 +195,7 @@ func _go_on() -> void:
 		next_button.disabled = false
 		return
 	announce(get_tree(),chapter+1)
-	if get_tree().change_scene_to_file("res://scenes/CampaignChapter%02d.tscn" % (chapter+1)) != OK:
+	if Curtain.open(get_tree(),chapter+1,"res://scenes/CampaignChapter%02d.tscn" % (chapter+1)) != OK:
 		next_button.disabled = false
 
 func _exit_tree() -> void:

@@ -80,6 +80,7 @@ func _photo(view: SubViewport,label: String)->Image:
 # Exercise the actual playable map factory and its existing fog/LOD cap.
 # No gameplay state, faction mapping or detailed-unit budget may change.
 func _battle_factory()->void:
+    preload("res://tests/reduced_models.gd").units()
     var parent:=Node3D.new()
     root.add_child(parent)
     var units: Array[Dictionary]=[]

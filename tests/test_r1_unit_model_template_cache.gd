@@ -20,6 +20,7 @@ func check(ok: bool, label: String) -> void:
 		push_error("R1 TEMPLATE CACHE: " + label)
 
 func _initialize() -> void:
+	preload("res://tests/reduced_models.gd").units()
 	Cache.clear()
 	# Fourth field: expected to pass the safety guard. G13 keeps only review
 	# resources in metadata (shared like meshes); A01 keeps node references

@@ -337,7 +337,7 @@ func _restart_confirmed() -> void:
 
 func _back() -> void:
     get_tree().set_meta("tarvoka_return_to_story",4 if mission.get("status") == "completed" else 3)
-    get_tree().change_scene_to_file.call_deferred("res://scenes/Main.tscn")
+    Shell.Curtain.leave(get_tree(),3)
 
 func _refresh() -> void:
     radio_history.sync_state(mission)

@@ -22,6 +22,7 @@ const Roads = preload("res://scripts/ui/BattleRoads3D.gd")
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const UnitTransfer = preload("res://scripts/ui/BattleUnitTransfer3D.gd")
 const TemplateCache = preload("res://scripts/ui/UnitModelTemplateCache.gd")
+const Shelf = preload("res://scripts/ui/UnitArtShelf.gd")
 const Variants = preload("res://scripts/ui/TacticalVariants3D.gd")
 const A06Motion = preload("res://scripts/ui/A06BattleMotion.gd")
 const A06Batch = preload("res://scripts/ui/A06TacticalBatch.gd")
@@ -1111,9 +1112,10 @@ class FighterWrecks extends Node3D:
         aircraft.set_meta("tarvoka_a07_crash_visual_only",true)
         add_child(aircraft)
         aircraft.position=origin
-        Art.set_fighter_damage(aircraft,4)
-        Art.pose_fighter(aircraft,"destroy",0.0)
-        aircraft.hide()
+        # It stays in the air, as it was, until the shot reaches it: hiding it
+        # meanwhile made it vanish and come back.
+        Art.pose_fighter(aircraft,"idle",0.0)
+        aircraft.show()
         _entries.append({"model":aircraft,"origin":origin,"ground_y":ground_y,
             "elapsed":-maxf(0.0,delay)})
         set_process(true)
@@ -2086,7 +2088,7 @@ static func build_relay_visual(color:Color,high_quality:bool=false,shared_mesh:A
     relay.set_meta("relay_detail",13 if high_quality else 8)
     return relay
 
-# High quality draws the approved final building instead of its stand-in.
+# The approved final building instead of its stand-in, in every quality.
 static func _finish_site(scene: Node3D, cell: Vector2i, site: Node3D, kind: String) -> bool:
     var done: bool = FinishedBuilding.lift(site) if kind == "drone_center" else FinishedBuilding.dress(site,kind,int(site.get_meta("visual_tier",site.get_meta("visual_level",1))),
         int(site.get_meta("visual_faction",-1)),
@@ -2172,8 +2174,7 @@ static func _make_sites(parent: Node3D,state: Dictionary,
             var command_hq:Node3D=Headquarters3D.build_site(
                 state,site,seat,visible)
             if command_hq!=null:
-                if high_quality:
-                    _finish_site(parent,cell,command_hq,"headquarters")
+                _finish_site(parent,cell,command_hq,"headquarters")
                 command_hq.name="Instalacion3D_city_%d_%d" % [cell.x,cell.y]
                 command_hq.position=_site_floor(cells,cell)
                 command_hq.set_meta("owner_public",owner)
@@ -2184,8 +2185,7 @@ static func _make_sites(parent: Node3D,state: Dictionary,
                 continue
             var city: Node3D=CivilianCity.build_site(state,site,seat,0 if high_quality else 2)
             if city!=null:
-                if high_quality:
-                    _finish_site(parent,cell,city,"city")
+                _finish_site(parent,cell,city,"city")
                 city.name="Instalacion3D_city_%d_%d" % [cell.x,cell.y]
                 city.position=_site_floor(cells,cell)
                 city.set_meta("owner_public",owner)
@@ -2200,8 +2200,7 @@ static func _make_sites(parent: Node3D,state: Dictionary,
         if str(site["kind"])=="factory":
             var barracks: Node3D=InfantryBarracks.build_site(state,site,seat)
             if barracks!=null:
-                if high_quality:
-                    _finish_site(parent,cell,barracks,"barracks")
+                _finish_site(parent,cell,barracks,"barracks")
                 barracks.name="Instalacion3D_factory_%d_%d" % [cell.x,cell.y]
                 barracks.position=_site_floor(cells,cell)
                 barracks.set_meta("owner_public",owner)
@@ -2216,8 +2215,7 @@ static func _make_sites(parent: Node3D,state: Dictionary,
             var workshop:Node3D=ArmoredWorkshop.build_site(
                 state,site,seat)
             if workshop!=null:
-                if high_quality:
-                    _finish_site(parent,cell,workshop,"workshop")
+                _finish_site(parent,cell,workshop,"workshop")
                 workshop.name="Instalacion3D_%s_%d_%d" % [
                     str(site["kind"]),cell.x,cell.y]
                 workshop.position=_site_floor(cells,cell)
@@ -2233,7 +2231,7 @@ static func _make_sites(parent: Node3D,state: Dictionary,
         if str(site["kind"])=="airbase":
             var airfield:Node3D=Airbase3D.build_site(state,site,seat)
             if airfield!=null:
-                if high_quality and not _finish_site(parent,cell,airfield,"airbase"):
+                if not _finish_site(parent,cell,airfield,"airbase") and high_quality:
                     Airbase3D.set_runtime_detail(airfield,Airbase3D.PROFILE_CLOSE)
                 airfield.name="Instalacion3D_airbase_%d_%d" % [
                     cell.x,cell.y]
@@ -2250,7 +2248,7 @@ static func _make_sites(parent: Node3D,state: Dictionary,
         if str(site["kind"])=="shipyard":
             var port:Node3D=NavalBase3D.build_site(state,site,seat)
             if port!=null:
-                if high_quality and not _finish_site(parent,cell,port,"naval_base"):
+                if not _finish_site(parent,cell,port,"naval_base") and high_quality:
                     NavalBase3D.set_runtime_detail(port,NavalBase3D.PROFILE_CLOSE)
                 port.name="Instalacion3D_shipyard_%d_%d" % [
                     cell.x,cell.y]
@@ -2266,9 +2264,9 @@ static func _make_sites(parent: Node3D,state: Dictionary,
         if str(site["kind"])=="drone_center":
             var drone_site:Node3D=DroneCenter3D.build_site(state,site,seat)
             if drone_site!=null:
-                if high_quality:
+                if high_quality or FinishedBuilding.enabled:
                     DroneCenter3D.set_runtime_detail(drone_site,DroneCenter3D.CLOSE)
-                    _finish_site(parent,cell,drone_site,"drone_center")
+                _finish_site(parent,cell,drone_site,"drone_center")
                 drone_site.name="Instalacion3D_drone_center_%d_%d" % [
                     cell.x,cell.y]
                 drone_site.position=_site_floor(cells,cell)
@@ -2462,9 +2460,91 @@ static func tactical_quality_level(role: String) -> int:
         "infantry_engineer": return 8
     return 13
 
+# The finished model of a unit, the one that battles draw, made piece by piece.
+# scripts/ui/UnitArtShelf.gd keeps them ready-made (tools/bake_unit_art.gd).
+static func finished_model(role: String, nation: int) -> Node3D:
+    match role:
+        "corvette": return CorvetteArt.build_tactical(nation,13)
+        "usv": return SurfaceDroneArt.build(nation,13)
+        "frigate": return FrigateArt.build(nation,13)
+        "landing_ship": return LandingArt.build(nation,13)
+    var art: String = tactical_art_role(role)
+    if not Models.supports(art):
+        return null
+    var model: Node3D = TemplateCache.build(art,nation,true,tactical_quality_level(art))
+    if model != null and art != role:
+        Variants.apply(model,role,nation)
+    return model
+
+# Size on the board and visible damage of those that have a scale or damage of
+# their own. A living unit never reaches the last stage.
+static func condition(model: Node3D, role: String, hp: int) -> void:
+    match role:
+        "fighter":
+            model.scale = Vector3.ONE*0.50
+            Models.set_fighter_damage(model,0 if hp>=8 else (1 if hp>=5 else (2 if hp>=3 else 3)))
+        "loitering":
+            if A03Art.has_model(model):
+                model.scale = Vector3.ONE*0.42
+                # A03 has two base HP. Damage never represents consumption
+                # before the authoritative unit has actually left the map.
+                A03Art.pose(model,"idle",0.0,0 if hp>=2 else 3)
+        "ucav":
+            if A04Art.has_model(model):
+                # Scaled wing envelope inside the 2.4-unit cell.
+                model.scale = Vector3.ONE*0.40
+                A04Art.pose(model,"idle",0.0,0 if hp>=8 else (1 if hp>=6 else (2 if hp>=3 else 3)))
+        "bomber":
+            model.scale = Vector3.ONE*0.50
+            Models.A08Art.pose(model,"idle",0.0,0 if hp>=9 else (1 if hp>=6 else (2 if hp>=3 else 3)))
+        "missile_boat":
+            if M02Art.has_model(model):
+                # The 4.66-unit hull stays within the 2.40-unit cell.
+                model.scale = Vector3.ONE*0.46
+                M02Art.pose(model,"idle",0.0,0 if hp>=7 else (1 if hp>=5 else (2 if hp>=3 else 3)))
+                # Keep the stylized surface FX above the water plane.
+                (model.get_node("WaterFX") as Node3D).position.y = 0.08
+        "submarine":
+            if M06Art.has_model(model):
+                model.scale = Vector3.ONE*0.39
+                M06Art.pose(model,"idle",0.0,0 if hp>=10 else (1 if hp>=7 else (2 if hp>=4 else 3)))
+                (model.get_node("WaterFX") as Node3D).position.y = -M06Art.WATER_Y+0.06/0.39
+        "transport_heli":
+            # The full 3.1-unit swept envelope of the rotor fits half a 2.4
+            # tile at this scale, whichever way it points.
+            model.scale = Vector3.ONE*0.38
+            Models.A06Transport.pose(model,"idle",0.0,0 if hp>=7 else (1 if hp>=5 else (2 if hp>=3 else 3)))
+        "patrol":
+            model.scale = Vector3.ONE*0.64
+            Models.set_patrol_damage(model,0 if hp>=8 else (1 if hp>=5 else (2 if hp>=3 else 3)))
+        "corvette":
+            model.scale = Vector3.ONE*0.60
+            # The root sits 0.04 below the water. Keep the foam above the
+            # water and the tactical overlay without lifting the hull.
+            (model.get_node("Estela") as Node3D).position.y = 0.06
+            CorvetteArt.set_damage(model,0 if hp>=9 else (1 if hp>=6 else (2 if hp>=3 else 3)))
+        "usv":
+            # Smaller than the patrol boat and the landing ship.
+            model.scale = Vector3.ONE*0.72
+            SurfaceDroneArt.set_damage(model,0 if hp>=3 else (1 if hp==2 else 3))
+            # The root is on WATER_LEVEL; raise only the foam meshes.
+            # Art.pose changes the wake parent Z/scale, so child Y must
+            # own the offset to survive navigation and damage resets.
+            for item in model.get_node("Estela").get_children():
+                var foam := item as MeshInstance3D
+                if foam != null and foam.mesh != null:
+                    foam.position.y = .025/model.scale.y-foam.get_aabb().position.y
+        "frigate":
+            model.scale = Vector3.ONE*0.56
+            FrigateArt.set_damage(model,0 if hp>=13 else (1 if hp>=9 else (2 if hp>=5 else 3)))
+        "landing_ship":
+            # The 3.12-unit hull fits the 2.40-unit tile.
+            model.scale = Vector3.ONE*0.60
+            LandingArt.set_damage(model,0 if hp>=11 else (1 if hp>=7 else (2 if hp>=4 else 3)))
+
 # Edwin (S23 Ultra, 23-dic): high quality draws the finished carrier and
-# launcher, the ones the shop and the Studio show. Battery saver keeps the
-# reduced models with their camera LOD.
+# launcher, the ones the shop and the Studio show. Without their ready-made
+# files, normal quality has the reduced models with their camera LOD.
 static func _finished_or_reduced(art: String, faction: int, high_quality: bool) -> Node3D:
     if high_quality:
         return TemplateCache.build(art,faction,true,tactical_quality_level(art))
@@ -2601,7 +2681,6 @@ static func _make_units(parent: Node3D,state: Dictionary,
         share_guard_primitives: bool = true, guard_sculpt: bool = false, guard_grip: bool = false, guard_finish: bool = false, guard_equipment: bool = false, guard_face: bool = false, high_quality: bool = false, transfer: UnitTransfer = null) -> Dictionary:
     var visible_count := 0
     var detailed := 0
-    var detail_limit: int = 256 if high_quality else MAX_DETAILED_UNITS
     var native_models := 0
     var family_compatibility_models := 0
     var fallback_markers := 0
@@ -2684,13 +2763,17 @@ static func _make_units(parent: Node3D,state: Dictionary,
         var default_art_faction: int = FactionIdentity.index_for(FactionIdentity.key_for(state,seat))
         if default_art_faction < 0:
             default_art_faction = faction
+        # The ready-made models look better than the reduced ones and cost less:
+        # there is no quality in which they are not worth it.
+        var finished: bool = high_quality or Shelf.has(role) and not (role=="line" and guard_sculpt)
+        var detail_limit: int = 256 if finished else MAX_DETAILED_UNITS
         var model: Node3D = null
         # Looked up only after the fog filter above: a unit that went out of
         # sight never reaches this point and its old model is freed.
         var unit_id: String = str(unit["id"])
         var reusable: bool = transfer != null and role in UnitTransfer.ROLES and not guard_sculpt
         var reuse_key: Array = _reuse_key(unit,role,faction,default_art_faction,
-            high_quality,detailed<detail_limit,cells,cell) if reusable else []
+            finished,detailed<detail_limit,cells,cell) if reusable else []
         model = transfer.claim(unit_id,reuse_key) if reusable else null
         var adopted: bool = model != null
         if adopted:
@@ -2704,13 +2787,19 @@ static func _make_units(parent: Node3D,state: Dictionary,
             family_compatibility_models += saved[6]
         var counts_before := PackedInt32Array([detailed,apc_lod,g11_lod,g13_visible,
             g13_lod8,g13_lod13,family_compatibility_models])
+        # One and the same finished model everywhere.
+        var made: Node3D = null
+        if finished and not adopted and not (role=="line" and guard_sculpt):
+            made = Shelf.take(role,default_art_faction)
+            if made == null:
+                made = finished_model(role,default_art_faction)
         if adopted:
             pass
         elif role=="apc":
             # Every visible P06 keeps its authentic 6x6 silhouette even
             # beyond the eight high-detail slots. Six tires are two GPU
             # batches and do not expand into hundreds of individual meshes.
-            model = _finished_or_reduced("apc",default_art_faction,high_quality)
+            model = made if finished else _finished_or_reduced("apc",default_art_faction,finished)
             if model!=null:
                 apc_lod+=1
         elif role=="fighter":
@@ -2720,124 +2809,91 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 FactionIdentity.key_for(state,seat))
             if fighter_faction<0:
                 fighter_faction=faction
-            var fighter_level: int = native_quality_lod(high_quality,fighter_lod8,detail_limit)
-            model=Models.build("fighter",fighter_faction,true,fighter_level)
+            var fighter_level: int = native_quality_lod(finished,fighter_lod8,detail_limit)
+            model=made if finished else Models.build("fighter",fighter_faction,true,fighter_level)
             if model!=null:
                 fighter_visible+=1
                 if fighter_level==8:
                     fighter_lod8+=1
                 model.set_meta("tarvoka_fighter_visual_faction",fighter_faction)
-                model.scale=Vector3.ONE*0.50
-                # Living HP maps to D0-D3 only; dead units were filtered above.
-                var hp_a07: int=int(unit.get("hp",0))
-                var damage_a07: int=0 if hp_a07>=8 else (1 if hp_a07>=5 else (2 if hp_a07>=3 else 3))
-                Models.set_fighter_damage(model,damage_a07)
+                condition(model,role,int(unit.get("hp",0)))
         elif role=="loitering":
             var art_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,seat))
             if art_faction<0:
                 art_faction=faction
-            var level: int = native_quality_lod(high_quality,a03_lod8,detail_limit)
-            model=Models.build(role,art_faction,true,level)
+            var level: int = native_quality_lod(finished,a03_lod8,detail_limit)
+            model=made if finished else Models.build(role,art_faction,true,level)
             if A03Art.has_model(model):
                 a03_visible+=1
                 if level==8:
                     a03_lod8+=1
-                # Art-space scale; existing aerial layer and public visibility.
-                model.scale=Vector3.ONE*0.42
                 model.set_meta("tarvoka_a03_visual_faction",art_faction)
-                # A03 has two base HP. Damage never represents consumption
-                # before the authoritative unit has actually left the map.
-                var hp:int=int(unit.get("hp",0))
-                A03Art.pose(model,"idle",0.0,0 if hp>=2 else 3)
+                condition(model,role,int(unit.get("hp",0)))
         elif role=="ucav":
             var art_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,seat))
             if art_faction<0:
                 art_faction=faction
-            var level: int = native_quality_lod(high_quality,a04_lod8,detail_limit)
-            model=Models.build(role,art_faction,true,level)
+            var level: int = native_quality_lod(finished,a04_lod8,detail_limit)
+            model=made if finished else Models.build(role,art_faction,true,level)
             if A04Art.has_model(model):
                 a04_visible+=1
                 if level==8:
                     a04_lod8+=1
-                # Art-space only: scaled wing envelope inside 2.4-unit cell.
-                model.scale=Vector3.ONE*0.40
                 model.set_meta("tarvoka_a04_visual_faction",art_faction)
-                var hp:int=int(unit.get("hp",0))
-                var stage:int=0 if hp>=8 else (1 if hp>=6 else (2 if hp>=3 else 3))
-                A04Art.pose(model,"idle",0.0,stage)
+                condition(model,role,int(unit.get("hp",0)))
         elif role=="bomber":
             var bomber_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,seat))
             if bomber_faction<0:
                 bomber_faction=faction
-            var bomber_lod: int = native_quality_lod(high_quality,bomber_lod8,detail_limit)
-            model=Models.build("bomber",bomber_faction,true,bomber_lod)
+            var bomber_lod: int = native_quality_lod(finished,bomber_lod8,detail_limit)
+            model=made if finished else Models.build("bomber",bomber_faction,true,bomber_lod)
             if model!=null:
                 bomber_visible+=1
                 if bomber_lod==8:
                     bomber_lod8+=1
-                model.scale=Vector3.ONE*0.50
-                var bomber_hp: int=int(unit.get("hp",0))
-                var bomber_stage: int=0 if bomber_hp>=9 else (1 if bomber_hp>=6 else (2 if bomber_hp>=3 else 3))
-                Models.A08Art.pose(model,"idle",0.0,bomber_stage)
+                condition(model,role,int(unit.get("hp",0)))
                 if bomber_lod<13:
                     Models.A08Art.batch_tactical(model)
         elif role=="missile_boat":
             var art_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,seat))
             if art_faction<0:
                 art_faction=faction
-            var level: int = native_quality_lod(high_quality,m02_lod8,detail_limit)
-            model=Models.build(role,art_faction,true,level)
+            var level: int = native_quality_lod(finished,m02_lod8,detail_limit)
+            model=made if finished else Models.build(role,art_faction,true,level)
             if M02Art.has_model(model):
                 m02_visible+=1
                 if level==8:
                     m02_lod8+=1
-                # 4.66-unit hull stays within the 2.40-unit tactical cell.
-                model.scale=Vector3.ONE*0.46
                 model.set_meta("tarvoka_m02_visual_faction",art_faction)
-                var hp: int=int(unit.get("hp",0))
-                var stage: int=0 if hp>=7 else (1 if hp>=5 else (2 if hp>=3 else 3))
-                M02Art.pose(model,"idle",0.0,stage)
-                # Keep the stylized surface FX above the water plane.
-                var fx := model.get_node("WaterFX") as Node3D
-                fx.position.y=0.08
+                condition(model,role,int(unit.get("hp",0)))
         elif role=="submarine":
             var art_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,seat))
             if art_faction<0:
                 art_faction=faction
-            var level: int = native_quality_lod(high_quality,m06_lod8,detail_limit)
-            model=Models.build(role,art_faction,true,level)
+            var level: int = native_quality_lod(finished,m06_lod8,detail_limit)
+            model=made if finished else Models.build(role,art_faction,true,level)
             if M06Art.has_model(model):
                 m06_visible+=1
                 if level==8:
                     m06_lod8+=1
                 # Surface-visible naval role; no new concealment or gameplay mechanics.
-                model.scale=Vector3.ONE*0.39
                 model.set_meta("tarvoka_m06_visual_faction",art_faction)
-                var hp: int=int(unit.get("hp",0))
-                var stage: int=0 if hp>=10 else (1 if hp>=7 else (2 if hp>=4 else 3))
-                M06Art.pose(model,"idle",0.0,stage)
-                var fx:=model.get_node("WaterFX") as Node3D
-                fx.position.y=-M06Art.WATER_Y+0.06/0.39
+                condition(model,role,int(unit.get("hp",0)))
         elif role=="transport_heli":
             # Existing A06 gameplay role; the authored aircraft must not
             # consume generic detailed slots or become a fallback disk.
             var transport_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,seat))
             if transport_faction<0:
                 transport_faction=faction
-            var transport_level: int = native_quality_lod(high_quality,transport_lod8,detail_limit)
-            model=Models.build("transport_heli",transport_faction,true,transport_level)
+            var transport_level: int = native_quality_lod(finished,transport_lod8,detail_limit)
+            model=made if finished else Models.build("transport_heli",transport_faction,true,transport_level)
             if model!=null:
                 transport_visible+=1
                 if transport_level==8:
                     transport_lod8+=1
                 model.set_meta("tarvoka_a06_game_role","transport_heli")
                 model.set_meta("tarvoka_a06_visual_faction",transport_faction)
-                # The full 3.1-unit radial swept envelope fits half a 2.4
-                # tile at this scale, including arbitrary rotor orientation.
-                model.scale=Vector3.ONE*0.38
-                var transport_hp:int=int(unit.get("hp",0))
-                var transport_stage:int=0 if transport_hp>=7 else (1 if transport_hp>=5 else (2 if transport_hp>=3 else 3))
-                Models.A06Transport.pose(model,"idle",0.0,transport_stage)
+                condition(model,role,int(unit.get("hp",0)))
                 if transport_level<13:
                     transport_batches+=A06Batch.apply(model)
         elif role=="patrol":
@@ -2845,18 +2901,14 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 FactionIdentity.key_for(state,seat))
             if patrol_faction < 0:
                 patrol_faction = faction
-            var patrol_level: int = native_quality_lod(high_quality,patrol_lod8,detail_limit)
-            model = Models.build("patrol",patrol_faction,true,patrol_level)
+            var patrol_level: int = native_quality_lod(finished,patrol_lod8,detail_limit)
+            model = made if finished else Models.build("patrol",patrol_faction,true,patrol_level)
             if model != null:
                 patrol_visible += 1
                 if patrol_level == 8:
                     patrol_lod8 += 1
                 model.set_meta("tarvoka_patrol_visual_faction",patrol_faction)
-                model.scale = Vector3.ONE*0.64
-                # Cosmetic mapping only; a living unit never enters D4.
-                var hp: int = int(unit.get("hp",0))
-                var visual_stage: int = 0 if hp >= 8 else (1 if hp >= 5 else (2 if hp >= 3 else 3))
-                Models.set_patrol_damage(model,visual_stage)
+                condition(model,role,int(unit.get("hp",0)))
                 var shared: Vector2i=_share_patrol_primitives(model,patrol_primitives)
                 patrol_primitive_instances+=shared.x
                 patrol_primitive_reused+=shared.y
@@ -2866,64 +2918,44 @@ static func _make_units(parent: Node3D,state: Dictionary,
             var visual_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,seat))
             if visual_faction<0:
                 visual_faction=faction
-            var level: int = native_quality_lod(high_quality,corvette_lod8,detail_limit)
-            model=CorvetteArt.build_tactical(visual_faction,level)
+            var level: int = native_quality_lod(finished,corvette_lod8,detail_limit)
+            model=made if finished else CorvetteArt.build_tactical(visual_faction,level)
             if model!=null:
                 corvette_visible+=1
                 if level==8:
                     corvette_lod8+=1
                 model.set_meta("tarvoka_m03_game_role","corvette")
                 model.set_meta("tarvoka_m03_visual_faction",visual_faction)
-                model.scale=Vector3.ONE*0.60
-                # The root sits 0.04 below the water. Keep foam above
-                # the actual water and tactical overlay without lifting hull.
-                var foam:Node3D=model.get_node("Estela") as Node3D
-                foam.position.y=0.06
-                var hp: int=int(unit.get("hp",0))
-                var stage: int=0 if hp>=9 else (1 if hp>=6 else (2 if hp>=3 else 3))
-                CorvetteArt.set_damage(model,stage)
+                condition(model,role,int(unit.get("hp",0)))
         elif role=="usv":
             # Visual-only replacement for the existing USV fallback disc.
             # Visibility and positive HP are checked before model allocation.
             var drone_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,seat))
             if drone_faction<0:
                 drone_faction=faction
-            var drone_level: int = native_quality_lod(high_quality,usv_lod8,detail_limit)
-            model=SurfaceDroneArt.build(drone_faction,drone_level)
+            var drone_level: int = native_quality_lod(finished,usv_lod8,detail_limit)
+            model=made if finished else SurfaceDroneArt.build(drone_faction,drone_level)
             if model!=null:
                 usv_visible+=1
                 if drone_level==8:
                     usv_lod8+=1
                 model.set_meta("tarvoka_m08_game_role","usv")
                 model.set_meta("tarvoka_m08_visual_faction",drone_faction)
-                # Compact silhouette is smaller than the patrol/landing ships.
-                model.scale=Vector3.ONE*.72
-                var drone_hp:int=int(unit.get("hp",0))
-                SurfaceDroneArt.set_damage(model,0 if drone_hp>=3 else (1 if drone_hp==2 else 3))
-                # The root is on WATER_LEVEL; raise only the foam meshes.
-                # Art.pose changes the wake parent Z/scale, so child Y must
-                # own the offset to survive navigation and damage resets.
-                for item in model.get_node("Estela").get_children():
-                    var foam:=item as MeshInstance3D
-                    if foam!=null and foam.mesh!=null:
-                        foam.position.y=.025/model.scale.y-foam.get_aabb().position.y
+                condition(model,role,int(unit.get("hp",0)))
         elif role=="frigate":
             # Existing playable M04; fog filtering precedes model creation.
             var frigate_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,seat))
             if frigate_faction<0:
                 frigate_faction=faction
-            var frigate_level: int = native_quality_lod(high_quality,frigate_lod8,detail_limit)
-            model=FrigateArt.build(frigate_faction,frigate_level)
+            var frigate_level: int = native_quality_lod(finished,frigate_lod8,detail_limit)
+            model=made if finished else FrigateArt.build(frigate_faction,frigate_level)
             if model!=null:
                 frigate_visible+=1
                 if frigate_level==8:
                     frigate_lod8+=1
                 model.set_meta("tarvoka_m04_game_role","frigate")
                 model.set_meta("tarvoka_m04_visual_faction",frigate_faction)
-                model.scale=Vector3.ONE*0.56
-                var hp_m04:int=int(unit.get("hp",0))
-                var stage_m04:int=0 if hp_m04>=13 else (1 if hp_m04>=9 else (2 if hp_m04>=5 else 3))
-                FrigateArt.set_damage(model,stage_m04)
+                condition(model,role,int(unit.get("hp",0)))
         elif role=="landing_ship":
             # Existing M07 game role, not a new unit or a cargo implementation.
             # Preserve the same authored ship at both tactical detail levels.
@@ -2931,21 +2963,15 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 FactionIdentity.key_for(state,seat))
             if landing_faction<0:
                 landing_faction=faction
-            var landing_level: int = native_quality_lod(high_quality,landing_lod8,detail_limit)
-            model=LandingArt.build(landing_faction,landing_level)
+            var landing_level: int = native_quality_lod(finished,landing_lod8,detail_limit)
+            model=made if finished else LandingArt.build(landing_faction,landing_level)
             if model!=null:
                 landing_visible+=1
                 if landing_level==8:
                     landing_lod8+=1
                 model.set_meta("tarvoka_m07_game_role","landing_ship")
                 model.set_meta("tarvoka_m07_visual_faction",landing_faction)
-                # 3.12-unit hull fits the 2.40-unit tile without changing occupancy.
-                model.scale=Vector3.ONE*0.60
-                # Visual quartiles of the existing 14 HP profile. D4 is not a
-                # living unit state; dead and hidden units are filtered above.
-                var landing_hp: int=int(unit.get("hp",0))
-                var landing_stage: int=0 if landing_hp>=11 else (1 if landing_hp>=7 else (2 if landing_hp>=4 else 3))
-                LandingArt.set_damage(model,landing_stage)
+                condition(model,role,int(unit.get("hp",0)))
         elif role=="mobile_aa":
             # The playable G13 shares the approved V69 studio sculpt.
             # Convert the logical team to one of eight selected art factions.
@@ -2955,8 +2981,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 art_faction = faction
             # Eight premium Android LOD8 models per battle; further G13s
             # retain their authentic four-wheel LOD6 chassis.
-            var g13_level: int = native_quality_lod(high_quality,g13_lod8,detail_limit)
-            model = TemplateCache.build(role,art_faction,true,g13_level)
+            var g13_level: int = native_quality_lod(finished,g13_lod8,detail_limit)
+            model = made if finished else TemplateCache.build(role,art_faction,true,g13_level)
             if model != null:
                 model.set_meta("tarvoka_g13_game_role","mobile_aa")
                 model.set_meta("tarvoka_g13_visual_faction",art_faction)
@@ -2969,7 +2995,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             # V25: the actual 3D battle camera must use the corrected V24
             # rounded tracks rather than a legacy G11 LOD6 box silhouette.
             # One logical unit, no hero art and never a gameplay mutation.
-            model = _finished_or_reduced("mlrs",default_art_faction,high_quality)
+            model = made if finished else _finished_or_reduced("mlrs",default_art_faction,finished)
             if _is_launcher(model):
                 g11_lod+=1
         elif role=="engineer":
@@ -2983,8 +3009,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 FactionIdentity.key_for(state,seat))
             if engineer_faction<0:
                 engineer_faction=faction
-            var engineer_level: int = 8 if high_quality or detailed < detail_limit else 6
-            model=Models.build("infantry_engineer",engineer_faction,true,engineer_level)
+            var engineer_level: int = 8 if finished or detailed < detail_limit else 6
+            model=made if finished else Models.build("infantry_engineer",engineer_faction,true,engineer_level)
             if model!=null:
                 model.set_meta("tarvoka_engineer_game_role","engineer")
                 model.set_meta("tarvoka_engineer_visual_faction",engineer_faction)
@@ -3015,8 +3041,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
                         var array_result: Dictionary=GuardLod8Review.share_arrays(model,guard_arrays)
                         guard_array_selected+=int(array_result.get("selected",0))
             if model==null:
-                var level: int = tactical_quality_level(role) if high_quality else 6
-                model = TemplateCache.build(role,default_art_faction,high_quality,level)
+                model = made if made != null else TemplateCache.build(role,default_art_faction,finished,tactical_quality_level(role) if finished else 6)
             if model != null:
                 detailed += 1
                 # Only the basic Guard tactical factory: V1 default or explicit V2.
@@ -3034,30 +3059,29 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 # Named G15/G16 and infantry art aliases use their approved
                 # tactical finish when a premium slot is available.
                 var alias_finish: bool = art_role != role and art_role in ["infantry_urban","infantry_antitank","infantry_defense","logistics_mobile","ew_mobile"] and detailed < detail_limit
-                var use_finish: bool = high_quality or alias_finish
+                var use_finish: bool = finished or alias_finish
                 # Some approved tactical factories use finish=false as a
                 # selector for the real optimized mesh, NOT as a quality
                 # downgrade. Legacy aliases must enter that same factory.
                 match art_role:
                     "apc":
-                        model = _finished_or_reduced("apc",default_art_faction,high_quality)
+                        model = made if finished else _finished_or_reduced("apc",default_art_faction,finished)
                         if model != null:
                             apc_lod += 1
                     "mlrs":
-                        model = _finished_or_reduced("mlrs",default_art_faction,high_quality)
+                        model = made if finished else _finished_or_reduced("mlrs",default_art_faction,finished)
                         if _is_launcher(model):
                             g11_lod += 1
                     "mobile_aa":
-                        model = TemplateCache.build("mobile_aa",default_art_faction,true,13 if high_quality else 6)
+                        model = made if finished else TemplateCache.build("mobile_aa",default_art_faction,true,6)
                         if model!=null:
                             model.set_meta("tarvoka_g13_game_role","mobile_aa")
                             model.set_meta("tarvoka_g13_visual_faction",default_art_faction)
                             g13_visible += 1
-                            if high_quality:
+                            if finished:
                                 g13_lod13 += 1
                     _:
-                        var level: int = tactical_quality_level(art_role) if high_quality else (8 if alias_finish else 6)
-                        model = TemplateCache.build(art_role,default_art_faction,use_finish,level)
+                        model = made if finished else TemplateCache.build(art_role,default_art_faction,use_finish,8 if alias_finish else 6)
                 if model != null:
                     if use_finish:
                         detailed += 1
@@ -3083,12 +3107,12 @@ static func _make_units(parent: Node3D,state: Dictionary,
         if not bool(model.get_meta("tarvoka_missing_native_model",false)):
             native_models += 1
         model.set_meta("tarvoka_logical_role",role)
-        model.set_meta("tarvoka_high_quality_requested",high_quality)
+        model.set_meta("tarvoka_high_quality_requested",finished)
         model.name = "Unidad3D_%s" % str(unit["id"])
         # Distinct layers may share exactly one logical grid coordinate.
         # Air models must be visibly ABOVE ground/naval models rather than
         # clipping through another unit when both occupy the same cell.
-        var altitude: float = 2.45 if Domains.layer(unit) == "air" else (-0.07 if role == "patrol" and model.has_meta("patrol_art_revision") else _stance(role,high_quality))
+        var altitude: float = 2.45 if Domains.layer(unit) == "air" else (-0.07 if role == "patrol" and model.has_meta("patrol_art_revision") else _stance(role,finished))
         if (role=="landing_ship" and model.has_meta("m07_art_revision")) or (role=="corvette" and model.has_meta("m03_art_revision")):
             altitude=-0.04
         if role=="frigate" and model.has_meta("m04_art_revision"):
@@ -3355,6 +3379,12 @@ static func pending_models(state: Dictionary, viewer: int, high_quality: bool) -
         if use_fog and not Visibility.sees(state,viewer,visible,unit):
             continue
         var role: String = str(unit.get("role","line"))
+        if Shelf.has(role):
+            # Ready-made: one file has them in the colours of every nation.
+            if not Shelf.at_hand(role) and not listed.has([role]):
+                listed[[role]] = true
+                out.append({"unit":unit.duplicate(),"key":[role]})
+            continue
         var art: String = tactical_art_role(role)
         if not TemplateCache.supports(art) or (art in TemplateCache.FINISHED_ONLY and not high_quality):
             continue # Nothing would be kept: no reason to make anyone wait.
@@ -3386,6 +3416,9 @@ static var _prepared_models: Dictionary = {}
 # The same code path as the real build, for one unit, thrown away: what stays
 # is the shared template.
 static func prepare_model(state: Dictionary, viewer: int, high_quality: bool, item: Dictionary) -> void:
+    if item["key"].size() == 1:
+        Shelf.fetch(item["key"][0])
+        return
     _prepared_models[item["key"]] = true
     var single: Dictionary = state.duplicate()
     single["units"] = [item["unit"]]
@@ -3502,14 +3535,18 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
             if placed.has_meta("battle_cell") and not bool(cells[placed.get_meta("battle_cell")]["visible"]):
                 Sight.remember(placed)
     # Automatic workshop LOD runs only on already instantiated public sites,
-    # at 4 Hz, and never changes a tile/root or any gameplay object.
+    # at 4 Hz, and never changes a tile/root or any gameplay object. It is for
+    # the stand-ins: a final building carries its own lighter versions.
+    var stand_ins: Array[Node3D] = []
+    for placed in scene.get_children():
+        if placed is Node3D and placed.has_meta("site_kind") and not placed.has_meta(FinishedBuilding.FLAG):
+            stand_ins.append(placed)
     var workshop_lod:Node=ArmoredWorkshopLOD.new()
     workshop_lod.name="TallerBlindadosLOD_Camara"
     var workshop_count:int=0
-    for placed in scene.get_children():
-        if placed is Node3D and ArmoredWorkshop.supports_site_kind(str(placed.get_meta("site_kind",""))):
-            if workshop_lod.register(placed as Node3D):
-                workshop_count+=1
+    for placed in stand_ins:
+        if workshop_lod.register(placed):
+            workshop_count+=1
     if workshop_count>0 and not high_quality:
         scene.add_child(workshop_lod)
     else:
@@ -3520,11 +3557,9 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     var airbase_lod:Node=AirbaseLOD.new()
     airbase_lod.name="BaseAereaLOD_Camara"
     var airbase_count:int=0
-    for placed in scene.get_children():
-        if placed is Node3D and str(placed.get_meta(
-                "site_kind",""))=="airbase":
-            if airbase_lod.register(placed as Node3D):
-                airbase_count+=1
+    for placed in stand_ins:
+        if airbase_lod.register(placed):
+            airbase_count+=1
     if airbase_count>0 and not high_quality:
         scene.add_child(airbase_lod)
     else:
@@ -3533,11 +3568,9 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     var naval_lod:Node=NavalBaseLOD.new()
     naval_lod.name="BaseNavalLOD_Camara"
     var naval_count:int=0
-    for placed in scene.get_children():
-        if placed is Node3D and str(placed.get_meta(
-                "site_kind",""))=="shipyard":
-            if naval_lod.register(placed as Node3D):
-                naval_count+=1
+    for placed in stand_ins:
+        if naval_lod.register(placed):
+            naval_count+=1
     if naval_count>0 and not high_quality:
         scene.add_child(naval_lod)
     else:
@@ -3546,11 +3579,9 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     var drone_lod:Node=DroneCenterLOD.new()
     drone_lod.name="CentroDronesLOD_Camara"
     var drone_count:int=0
-    for placed in scene.get_children():
-        if placed is Node3D and str(placed.get_meta(
-                "site_kind",""))=="drone_center":
-            if drone_lod.register(placed as Node3D):
-                drone_count+=1
+    for placed in stand_ins:
+        if drone_lod.register(placed):
+            drone_count+=1
     if drone_count>0 and not high_quality:
         scene.add_child(drone_lod)
     else:
@@ -3569,9 +3600,9 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     var city_lod: Node=CityDistance.new()
     city_lod.name="CiudadesCivilesV6_LOD_Camara"
     var city_count: int=0
-    for placed in scene.get_children():
-        if placed is Node3D and str(placed.get_meta("site_kind",""))=="city":
-            city_lod.register(placed as Node3D)
+    for placed in stand_ins:
+        if str(placed.get_meta("site_kind"))=="city":
+            city_lod.register(placed)
             city_count+=1
     if city_count>0 and not high_quality:
         scene.add_child(city_lod)
@@ -3585,28 +3616,32 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
         var lod_driver: Node=APCCameraLOD.new()
         lod_driver.name="P06V9_LOD_Camara"
         scene.add_child(lod_driver)
+        var reduced := 0
         for child in scene.get_children():
             if child is Node3D and bool(child.get_meta(
                     "tarvoka_apc_tactical_lod_v8",false)):
+                reduced += 1
                 lod_driver.register(child as Node3D)
                 if high_quality:
                     APCTactical.set_detail(child as Node3D,APCTactical.LOD_NEAR)
-        if high_quality:
+        if high_quality or reduced==0:
             lod_driver.process_mode = Node.PROCESS_MODE_DISABLED
-        counters["apc_distance_lod"]=not high_quality
+        counters["apc_distance_lod"]=not high_quality and reduced>0
     else:
         counters["apc_distance_lod"]=false
     if int(counters["units"].get("g11_lod",0))>0:
         var g11_driver: Node=G11BattleLOD.new()
         g11_driver.name="G11V25_LOD_Camara"
         scene.add_child(g11_driver)
+        var reduced := 0
         for child in scene.get_children():
             if child is Node3D and bool(child.get_meta(
                     G11Tactical.FLAG,false)):
+                reduced += 1
                 if high_quality:
                     G11Tactical.set_level(child as Node3D,G11Tactical.LOD_NEAR)
                 g11_driver.register(child as Node3D)
-        if high_quality:
+        if high_quality or reduced==0:
             g11_driver.process_mode = Node.PROCESS_MODE_DISABLED
         # Visual post-confirmation animation runs on the SAME visible model.
         # No extra units, BattleSession calls or changes to fog filtering.
@@ -3614,7 +3649,7 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
         g11_actions.name="G11V29_AccionesBatalla"
         scene.add_child(g11_actions)
         counters["g11_v29_visual_actions"]=true
-        counters["g11_camera_lod"]=not high_quality
+        counters["g11_camera_lod"]=not high_quality and reduced>0
     else:
         counters["g11_camera_lod"]=false
         counters["g11_v29_visual_actions"]=false

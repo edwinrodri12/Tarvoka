@@ -15,6 +15,7 @@ const Domains = preload("res://scripts/core/Domains.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Timing = preload("res://scripts/ui/HitTiming.gd")
 const Sfx = preload("res://scripts/audio/SfxPlayerV1.gd")
+const UnitBody = preload("res://scripts/ui/UnitBody3D.gd")
 
 const REACT := 0.45
 const STRIKE_LEAD := 0.30
@@ -563,6 +564,9 @@ static func _blacken(node: Node) -> void:
 	if node is Sprite3D:
 		# The round shadow under an aircraft goes with it.
 		(node as Sprite3D).hide()
+	elif node is UnitBody:
+		(node as UnitBody).burn(burnt_material())
+		return
 	elif node is GeometryInstance3D:
 		(node as GeometryInstance3D).material_override = burnt_material()
 	for child in node.get_children():

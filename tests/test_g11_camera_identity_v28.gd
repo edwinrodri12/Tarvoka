@@ -20,6 +20,7 @@ func _find(scene: Node3D,title: String) -> Node3D:
     return scene.find_child(title,true,false) as Node3D
 
 func _initialize() -> void:
+    preload("res://tests/reduced_models.gd").units()
     call_deferred("_run")
 
 func _run() -> void:

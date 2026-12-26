@@ -1,7 +1,7 @@
 extends SceneTree
 
 # Edwin (24-dic): "perdieron mucha calidad los edificios y no son los modelos
-# 3d que dejamos definidos al final". In high quality every building of a
+# 3d que dejamos definidos al final". In every quality each building of a
 # battle must be the approved final one, in the colours of its nation, and
 # nobody's colours when the viewer cannot see whose it is.
 const Finished = preload("res://scripts/ui/FinishedBuilding3D.gd")
@@ -73,12 +73,15 @@ func _run() -> void:
 			continue
 		seen += 1
 		var kind: String = site["kind"]
-		if kind != "drone_center":
+		for scene in [final,light]:
+			node = _site(scene,site["pos"])
 			_check(node.has_meta(Finished.FLAG),kind+": final model in battle")
-			_check(node.get_child_count() == 1,kind+": nothing left of the stand-in")
-		_check(final.get_meta(Finished.CELLS,{}).has(site["pos"]),kind+": its tile is known")
-		_check(not _site(light,site["pos"]).has_meta(Finished.FLAG),kind+": battery saver keeps the light model")
+			if kind != "drone_center":
+				_check(node.get_child_count() == 1,kind+": nothing left of the stand-in")
+			_check(scene.get_meta(Finished.CELLS,{}).has(site["pos"]),kind+": its tile is known")
+		_check(_site(final,site["pos"]).transform == _site(light,site["pos"]).transform,kind+": the same with battery saver")
 	_check(seen >= 6,"the base is in the scene (%d)" % seen)
+	_check(light.find_children("*LOD_Camara","",true,false).is_empty(),"nobody changes them with the distance")
 	# The other headquarters, in the fog, says nothing about its owner.
 	for node in final.get_children():
 		if node.has_meta(Finished.FLAG) and int(node.get_meta("owner_public",-1)) < 0:

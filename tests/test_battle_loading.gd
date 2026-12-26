@@ -2,11 +2,13 @@ extends SceneTree
 
 # Android, 21-dic: the first 3D opening froze the screen for seconds while it
 # built every unit model. They are now prepared one per frame under a progress
-# screen. Checks: the same battle opens, no single frame holds all the work,
+# screen: read from their files (UnitArtShelf.gd) or, for a kind without one,
+# built. Checks: the same battle opens, no single frame holds all the work,
 # hidden enemies never influence it, leaving cancels it, and a second battle
 # with the same units opens without the screen.
 const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
 const Cache = preload("res://scripts/ui/UnitModelTemplateCache.gd")
+const Shelf = preload("res://scripts/ui/UnitArtShelf.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 var failures := 0
 var checks := 0
@@ -47,7 +49,7 @@ func _run() -> void:
 	var blind: Dictionary = board.state.duplicate(true)
 	blind["units"] = blind["units"].filter(func(u): return u["faction"] == 0)
 	_check(Terrain.pending_models(blind, 0, true).map(func(i): return i["key"]) == pending.map(func(i): return i["key"]), "same work with or without hidden enemies")
-	_check(pending.any(func(i): return i["key"][0] == "tank" and i["unit"]["faction"] == 1), "rival tank ready for first contact")
+	_check(pending.any(func(i): return i["key"][0] == "tank"), "the tank is on the list")
 	# Leaving before it ends cancels it.
 	main._default_live_3d = true
 	main._schedule_default_battle_3d()
@@ -82,15 +84,15 @@ func _run() -> void:
 	var last := -1.0
 	var frames := 0
 	var most := 0
-	var built := Cache.misses
+	var built := Cache.misses + Shelf.reads
 	while frames < 200 and not (is_instance_valid(main.battle_3d_view) and main.battle_3d_view.visible):
 		await process_frame
 		frames += 1
 		if _screen_visible() and not main._battle_loading.revealing():
 			_check(main._battle_loading.bar.value >= last, "progress never goes back")
 			last = main._battle_loading.bar.value
-			most = maxi(most, Cache.misses - built)
-		built = Cache.misses
+			most = maxi(most, Cache.misses + Shelf.reads - built)
+		built = Cache.misses + Shelf.reads
 	_check(is_instance_valid(main.battle_3d_view) and main.battle_3d_view.visible, "the battle opens")
 	_check(_screen_visible() and main._battle_loading.revealing(), "the first drawing happens under the screen")
 	var shown := frames
@@ -103,12 +105,20 @@ func _run() -> void:
 		_check(main._battle_loading.bar.value >= last, "progress never goes back while drawing")
 		last = main._battle_loading.bar.value
 	_check(not _screen_visible(), "progress screen gone at the end")
-	var uncovered := 0
-	for mesh in main.battle_3d_view._scene.find_children("*", "GeometryInstance3D", true, false):
-		if mesh.layers == 0:
-			uncovered += 1
-	_check(uncovered == 0, "%d meshes left without drawing" % uncovered)
 	_check(most == 1, "one model per frame, got %d" % most)
+	# Whatever its colours: nobody waits when the rival's comes out of the fog.
+	var alone: Dictionary = board.state.duplicate(true)
+	alone["fog_enabled"] = false
+	alone["units"] = []
+	Terrain.build(alone, "", 0, false, false, false, false, false, true).free()
+	built = Cache.misses + Shelf.reads
+	for faction in 2:
+		alone["units"] = [Roles.make_unit("N891", faction, Vector2i(3, 3), "tank")]
+		_check(Terrain.pending_models(alone, 0, true).is_empty(), "tank of side %d ready for first contact" % faction)
+		var model: Node3D = Terrain.build(alone, "", 0, false, false, false, false, false, true)
+		_check(model.get_node_or_null("Unidad3D_N891") != null, "and there it is")
+		model.free()
+	_check(Cache.misses + Shelf.reads == built, "without reading or building another one")
 	_check(last > 0.9, "progress advanced: %.2f" % last)
 	_check(board.state == before, "preparing never changes the battle")
 	var opened: Dictionary = main.battle_3d_view._scene.get_meta("render_stats")["units"]
@@ -119,6 +129,12 @@ func _run() -> void:
 		if child is Node3D and live is Node3D and child.visible and not live.visible:
 			hidden += 1
 	_check(hidden == 0, "%d parts of the scene left hidden" % hidden)
+	var uncovered := 0
+	for mesh in main.battle_3d_view._scene.find_children("*", "GeometryInstance3D", true, false):
+		var twin: Node = fresh.get_node_or_null(main.battle_3d_view._scene.get_path_to(mesh))
+		if mesh.layers == 0 and not (twin is GeometryInstance3D and twin.layers == 0):
+			uncovered += 1
+	_check(uncovered == 0, "%d meshes left without drawing" % uncovered)
 	var direct: Dictionary = fresh.get_meta("render_stats")["units"]
 	for key in ["visible", "detailed", "native_models", "hidden_enemies", "fallback_markers"]:
 		_check(opened[key] == direct[key], "%s: %s instead of %s" % [key, opened[key], direct[key]])

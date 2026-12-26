@@ -16,6 +16,7 @@ const Identity=preload("res://scripts/ui/FactionIdentity.gd")
 const Style=preload("res://scripts/ui/VisualStyle.gd")
 
 func _initialize() -> void:
+    preload("res://tests/reduced_models.gd").buildings()
     call_deferred("_run")
 
 static func _at(battle:Node3D,cell:Vector2i) -> Node3D:

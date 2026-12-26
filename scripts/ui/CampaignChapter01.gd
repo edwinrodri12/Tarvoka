@@ -385,7 +385,7 @@ func _back_to_main() -> void:
     # Return to the chapter selector, not a misleading skirmish screen.
     # SceneTree metadata is transient UI routing, never saved battle state.
     get_tree().set_meta("tarvoka_return_to_story",2 if mission.get("status") == "completed" else 1)
-    get_tree().change_scene_to_file.call_deferred("res://scenes/Main.tscn")
+    Shell.Curtain.leave(get_tree(),1)
 
 func _process(_delta: float) -> void:
     if board == null or mission.is_empty():
@@ -400,7 +400,8 @@ func _process(_delta: float) -> void:
 func _sync_native() -> void:
     if native_board == null:
         return
-    if not use_native_3d or mission.is_empty():
+    board.covered = use_native_3d and not mission.is_empty()
+    if not board.covered:
         native_board.hide_board()
         return
     if board.get("_ai_running"):

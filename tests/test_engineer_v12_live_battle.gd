@@ -22,6 +22,7 @@ func check(ok: bool, label: String) -> void:
         push_error("ENGINEER V12.2 LIVE BATTLE: " + label)
 
 func _initialize() -> void:
+    preload("res://tests/reduced_models.gd").units()
     call_deferred("_run")
 
 # Inspect the actual visible meshes, not a proxy or an estimated budget.

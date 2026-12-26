@@ -99,6 +99,9 @@ func _refresh() -> void:
                 "patrol": Catalog.Models.set_patrol_damage(_model,2)
                 "destroyer": Catalog.Models.set_destroyer_damage(_model,2)
                 _: Catalog.Models.pose_model(art,_model,"hit",0.48)
+    var body := _model.find_child("CuerpoUnido",true,false)
+    if body != null:
+        body.follow()
     set_process(pose in ["move","attack"])
     _frame()
     queue_redraw()

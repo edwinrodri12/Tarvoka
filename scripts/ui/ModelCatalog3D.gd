@@ -37,6 +37,12 @@ static func build(key: String, faction: int) -> Node3D:
         holder.free()
         site.position = Vector3.ZERO
         return site
+    var made: Node3D = Terrain.Shelf.take(key,faction)
+    if made != null:
+        # The one of the battle. Its mesh follows whatever pose it is given.
+        Terrain.condition(made,key,99)
+        made.set_meta("tarvoka_model_touched",true)
+        return made
     if key in NAVAL:
         return NAVAL[key].build(faction,level(key))
     var art := Terrain.tactical_art_role(key)
@@ -56,7 +62,9 @@ static func light_world(parent: Node) -> Camera3D:
     env.ambient_light_color = Color("e4efff")
     env.ambient_light_energy = 0.68
     camera.environment = env
-    for rotation in [Vector3(-52,26,0),Vector3(-28,-139,0)]:
+    # The second one faces the camera and only skims the roofs: any higher, and
+    # the varnish of every flat one threw it back as a sheet of white.
+    for rotation in [Vector3(-52,26,0),Vector3(-2,-139,0)]:
         var light := DirectionalLight3D.new()
         light.rotation_degrees = rotation
         light.light_energy = 1.12 if rotation.y>0 else 0.75
@@ -72,9 +80,12 @@ static func frame(camera: Camera3D, model: Node3D, yaw: float, zoom: float=1.0) 
         meshes.append(model)
     for child in meshes:
         var mesh := child as GeometryInstance3D
-        if not (mesh is MeshInstance3D or mesh is MultiMeshInstance3D) or not mesh.is_visible_in_tree():
+        if not (mesh is MeshInstance3D or mesh is MultiMeshInstance3D) or not mesh.is_visible_in_tree() or mesh.layers == 0:
             continue
-        var box: AABB = view * mesh.global_transform * mesh.get_aabb()
+        if mesh.get("mesh") == null and mesh.get("multimesh") == null or mesh.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+            continue
+        # The box of a whole unit, turned round, would leave it far away.
+        var box: AABB = mesh.call("outline",view) if mesh.has_method("outline") else view * mesh.global_transform * mesh.get_aabb()
         bounds = bounds.merge(box) if bounds.has_surface() else box
     camera.transform = Transform3D(basis,basis*(bounds.get_center()+Vector3.BACK*(bounds.size.z+10.0)))
     camera.size = maxf(0.01,maxf(bounds.size.x,bounds.size.y)*1.09/zoom)
@@ -82,6 +93,20 @@ static func frame(camera: Camera3D, model: Node3D, yaw: float, zoom: float=1.0) 
 # Share a single sheet per requested palette. No models, scenes or live
 # viewports are instantiated by a production row or dossier.
 static var _thumbnails := {}
+static var _sheets := {}
+
+# A list shows them at a third of their size: without smaller versions of the
+# sheet they came out jagged.
+static func _sheet(faction: int) -> Texture2D:
+    if not _sheets.has(faction):
+        var path := "res://assets/catalog/faction_%d.png"%faction
+        var out: Texture2D = null
+        if ResourceLoader.exists(path):
+            var image: Image = load(path).get_image()
+            if image != null and image.generate_mipmaps() == OK:
+                out = ImageTexture.create_from_image(image)
+        _sheets[faction] = out
+    return _sheets[faction]
 
 static func thumbnail(key: String, tint: Color) -> AtlasTexture:
     var faction := -1
@@ -94,11 +119,10 @@ static func thumbnail(key: String, tint: Color) -> AtlasTexture:
         return null
     var cache_key := Vector2i(faction,slot)
     if not _thumbnails.has(cache_key):
-        var path := "res://assets/catalog/faction_%d.png"%faction
-        if not ResourceLoader.exists(path):
+        if _sheet(faction) == null:
             return null
         var tile := AtlasTexture.new()
-        tile.atlas = load(path)
+        tile.atlas = _sheet(faction)
         tile.filter_clip = true
         tile.region = Rect2(slot%COLUMNS*CELL, floori(float(slot)/COLUMNS)*CELL,CELL,CELL)
         _thumbnails[cache_key] = tile

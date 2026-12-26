@@ -1571,6 +1571,7 @@ func _process(_delta: float) -> void:
         if _engineer_index.pending() or not _engineer_index._session.is_empty():
             _engineer_index.close()
         return
+    Terrain.Shelf.tick()
     if is_instance_valid(_live_board) and _live_board.has_method("_record_move_effect") and is_instance_valid(_scene) and _live_board.told_turns == _told_turns:
         hit_feedback.advance(_delta,_live_board,_viewing_side,_scene,_cells)
         _public_motion.step(_scene,_cells,_live_board,_viewing_side,hit_feedback)
@@ -1967,6 +1968,8 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     preview.render_target_update_mode = SubViewport.UPDATE_ALWAYS
     if _engineer_index_enabled:
         _engineer_index.attach(_scene)
+    # So that no new kind of unit makes anyone wait when it turns up.
+    Terrain.Shelf.ask(Terrain.Shelf.KINDS)
     return true
 
 func open_from_board(board: Control, show_ranges: bool = true, refresh_controls: bool = true) -> bool:
@@ -3753,6 +3756,7 @@ func close_view(restore_map_focus: bool = true) -> void:
         clear_camera_bookmark()
     _release_live_sfx()
     _engineer_index.close()
+    Terrain.Shelf.forget_the_rest()
     _disconnect_a08_ai_events()
     _disconnect_m07_ai_events()
     _disconnect_m03_ai_events()

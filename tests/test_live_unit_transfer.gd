@@ -44,6 +44,8 @@ func _run() -> void:
     var guard_pose: Transform3D = guard.transform
     var guard_parts := {}
     for part in guard.find_children("*","MeshInstance3D",true,false):
+        if part.mesh == null: # In the ready-made ones it is drawn by the body.
+            continue
         guard_parts[guard.get_path_to(part)] = {
             "geometry":part.mesh.get_aabb(), "pose":part.transform, "visible":part.visible,
             "material":part.get_active_material(0)

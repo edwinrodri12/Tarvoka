@@ -340,7 +340,7 @@ func _refresh_mission() -> void:
 
 func _back() -> void:
     get_tree().set_meta("tarvoka_return_to_story",8 if mission.get("status") == "won" else 7)
-    get_tree().change_scene_to_file.call_deferred("res://scenes/Main.tscn")
+    Shell.Curtain.leave(get_tree(),7)
 
 func _cancel_for_system_back() -> bool:
     if shell.go_back():

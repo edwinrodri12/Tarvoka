@@ -130,6 +130,12 @@ var view_zoom := 1.0
 var view_pan := Vector2.ZERO
 var iso_enabled := false
 var battery_saver := false
+# The 3D ground of a mission lies over all of it: nothing is drawn underneath.
+var covered := false:
+    set(value):
+        if covered != value:
+            covered = value
+            queue_redraw()
 var ambient_redraw_count := 0 # Test diagnostics, no save changes.
 var iso_zoom := 1.0
 var iso_pan := Vector2.ZERO
@@ -579,6 +585,8 @@ func presentation_viewer(snapshot: Dictionary = {}) -> int:
     return 0 if ai_enabled else clampi(int(current.get("faction",0)),0,1)
 
 func _draw() -> void:
+    if covered:
+        return
     if iso_enabled:
         IsoRenderer.draw_board(self,state,selected_id,selected_factory_pos,
             pending_order,combat_effects,iso_zoom,iso_pan,motion_effects,art_phase,unit_headings,battery_saver,
@@ -887,7 +895,7 @@ func _process(delta: float) -> void:
     if weather_blend < 1.0:
         weather_blend = minf(1.0, weather_blend + dt / WEATHER_TRANSITION_SECONDS)
         needs_redraw = true
-    if iso_enabled:
+    if iso_enabled and not covered:
         art_phase = fmod(art_phase + minf(dt,0.12), TAU*10.0)
         _ambient_accum += dt
         var cadence: float = VisualBudget.ambient_interval(map_dimensions(),battery_saver)

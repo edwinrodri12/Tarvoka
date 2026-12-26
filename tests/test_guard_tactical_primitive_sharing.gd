@@ -8,6 +8,7 @@ const OUT: String="res://build/qa/guard-primitive-sharing"
 var failures: int=0
 
 func _initialize()->void:
+    preload("res://tests/reduced_models.gd").units()
     call_deferred("_run")
 
 func check(ok: bool,message: String)->void:

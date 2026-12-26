@@ -34,7 +34,7 @@ func clear_show() -> void:
 func sync_ground() -> void:
     if ground == null or not use_native_3d or state.is_empty():
         return
-    self_modulate.a = 0.0
+    covered = true
     var hints: Dictionary = legal_action_hints()
     var aim: Vector2i = pending_order.get("cell",selected_factory_pos)
     var labels := {}

@@ -6,13 +6,17 @@ extends ColorRect
 # frame on the reference PC, under 1 s later on): its meshes are drawn
 # little by little so no frame holds all of it. This screen covers and blocks the
 # board; it never names what is being prepared. The card behind the bar
-# presents the battle (BattleLoadingCard).
+# presents the battle (BattleLoadingCard), or a chapter (StoryCurtain.gd).
 const DRAWN_FRAMES := 2
 const MODELS_SHARE := 0.6
+# Fewer unknown paints than these are met without any screen.
+const FEW := 3
 # A step this quick found its shaders ready: take several kinds next time.
 const QUICK_MS := 60.0
 const Card = preload("res://scripts/ui/BattleLoadingCard.gd")
+const Warmup = preload("res://scripts/ui/BattleWarmup3D.gd")
 const TIP_MS := 3800
+var what := "la batalla"
 var card: Control
 var stage: Label
 var _tip_since := 0
@@ -24,17 +28,17 @@ var _shown := 0
 var _pieces: Array = []
 var _piece_total := 0
 var _rest: Array = []
+var _specks: Node3D
 var _batch := 1
 var _step_since := 0
-var _done_once := false
 
-func _init() -> void:
+func _init(face: Control = null) -> void:
 	name = "PreparandoBatalla"
 	color = Color("#0c1520")
 	z_index = 40
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	set_anchors_preset(Control.PRESET_FULL_RECT)
-	card = Card.new()
+	card = face if face != null else Card.new()
 	add_child(card)
 	var box := VBoxContainer.new()
 	box.name = "Progreso"
@@ -47,7 +51,6 @@ func _init() -> void:
 	box.offset_top = -62
 	box.offset_bottom = -20
 	stage = Label.new()
-	stage.text = "Preparando la batalla"
 	stage.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	stage.add_theme_font_size_override("font_size", 16)
 	stage.add_theme_color_override("font_color", Color("#e8eef4"))
@@ -69,8 +72,8 @@ func _init() -> void:
 
 # Both stages are the same for every battle: they say nothing about it.
 func _narrate() -> void:
-	stage.text = "%s  ·  %d %%" % ["Iluminando el campo de batalla" if revealing() else "Preparando la batalla", roundi(bar.value * 100.0)]
-	if Time.get_ticks_msec() - _tip_since >= TIP_MS:
+	stage.text = "%s  ·  %d %%" % ["Iluminando el campo de batalla" if revealing() else "Preparando "+what, roundi(bar.value * 100.0)]
+	if card is Card and Time.get_ticks_msec() - _tip_since >= TIP_MS:
 		_tip_since = Time.get_ticks_msec()
 		# From the one on screen, so that the next is always another.
 		card.turn_tip(card._shown_tip+1)
@@ -79,75 +82,46 @@ func present(state: Dictionary, viewer: int, against_ai: bool) -> void:
 	card.present(state, viewer, against_ai)
 	_tip_since = Time.get_ticks_msec()
 
+# When there is nothing to prepare, only to be drawn for the first time.
+func appear() -> void:
+	bar.value = 0.0
+	show()
+	move_to_front()
+	_narrate()
+
 func revealing() -> bool:
 	return not _pieces.is_empty()
 
-# Once per session, right after the first battle opened under this screen.
-# Shaders depend on the kind of material and geometry, not on each mesh: one
-# mesh of every kind is drawn first, one per frame, and all the others follow
-# together. The number of steps is the number of kinds (a few dozen), however
-# slow the device is.
+# Right after a battle opened under this screen. The driver writes its programs
+# for each kind of paint, not for each mesh: one piece of every kind that it
+# has not met yet is drawn first, one per frame, and all the others follow
+# together. So does a speck of what the battle will show later on (Warmup). The
+# number of steps is the number of kinds (a few dozen), however slow the device
+# is; there are none when everything has been seen before.
 func reveal(scene: Node3D) -> bool:
-	if _done_once or not visible or not is_instance_valid(scene):
+	if not visible or not is_instance_valid(scene):
 		return false
-	_done_once = true
-	var kinds: Dictionary = {}
-	var materials: Dictionary = {}
-	for mesh in scene.find_children("*", "GeometryInstance3D", true, false):
-		if not mesh.is_visible_in_tree():
-			continue
-		var piece: Array = [mesh, mesh.layers]
-		var fresh := false
-		for kind in _kinds(mesh, materials):
-			if not kinds.has(kind):
-				kinds[kind] = true
-				fresh = true
-		(_pieces if fresh else _rest).append(piece)
-		mesh.layers = 0
+	_let_go() # The scene may have been built again in the meantime.
+	var world: Node = scene.get_parent()
+	for piece in Warmup.drawn(world):
+		var news: bool = Warmup.unseen(piece)
+		if news:
+			Warmup.meet(piece)
+		(_pieces if news else _rest).append([piece, piece.layers])
+	_specks = Warmup.lay(world)
+	for speck in _specks.get_children():
+		_pieces.append([speck, speck.layers])
+	Warmup.forget()
+	if _pieces.is_empty():
+		finish()
+		return false
+	for piece in _pieces + _rest:
+		piece[0].layers = 0
 	_piece_total = _pieces.size() + 1
+	_batch = 1
 	_step_since = Time.get_ticks_usec()
 	move_to_front()
-	return revealing()
-
-# What decides the shader of each surface: switches, modes and which textures
-# exist. Colours, numbers and the textures themselves do not.
-static func _kinds(node: GeometryInstance3D, materials: Dictionary) -> Array:
-	var mesh: Mesh = null
-	if node is MeshInstance3D:
-		mesh = node.mesh
-	elif node is MultiMeshInstance3D and node.multimesh != null:
-		mesh = node.multimesh.mesh
-	var how: Array = [node.get_class(), node.cast_shadow, node.transparency > 0.0]
-	if mesh == null:
-		return [how]
-	var out: Array = []
-	for i in mesh.get_surface_count():
-		var material: Material = node.material_override
-		if material == null and node is MeshInstance3D:
-			material = node.get_surface_override_material(i)
-		if material == null:
-			material = mesh.surface_get_material(i)
-		var format: int = mesh.surface_get_format(i) if mesh is ArrayMesh else -1
-		out.append(how + [format, _material_kind(material, materials), _material_kind(node.material_overlay, materials)])
-	return out
-
-static func _material_kind(material: Material, known: Dictionary) -> int:
-	if material == null:
-		return 0
-	if known.has(material):
-		return known[material]
-	var parts: Array = [material.get_class()]
-	if material is ShaderMaterial:
-		parts.append(material.shader)
-	else:
-		for property in material.get_property_list():
-			if property.type == TYPE_BOOL or (property.type == TYPE_INT and property.hint == PROPERTY_HINT_ENUM):
-				parts.append(material.get(property.name))
-			elif property.type == TYPE_OBJECT and property.name != "next_pass":
-				parts.append(material.get(property.name) != null)
-	parts.append(_material_kind(material.next_pass, known))
-	known[material] = hash(parts)
-	return known[material]
+	return true
 
 # One drawn frame has passed since the previous step.
 func step_reveal() -> void:
@@ -165,15 +139,22 @@ func step_reveal() -> void:
 
 # Leaving the battle early: nothing may stay hidden.
 func finish() -> void:
+	_let_go()
+	hide()
+
+func _let_go() -> void:
 	for piece in _pieces + _rest:
 		_restore(piece)
 	_pieces.clear()
 	_rest.clear()
-	hide()
+	if is_instance_valid(_specks):
+		_specks.queue_free()
+	_specks = null
 
 static func _restore(piece: Array) -> void:
 	if is_instance_valid(piece[0]):
 		piece[0].layers = piece[1]
+
 # Report how many models are left. True when the screen has already been on
 # display long enough for the caller to do one long step.
 func advance(left: int) -> bool:

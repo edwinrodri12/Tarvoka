@@ -19,6 +19,7 @@ const ROMAN := ["I","II","III","IV","V"]
 const ROUTE_SECONDS := 3.2
 const LETTERS_PER_SECOND := 46.0
 const BAR := 0.075 # Dark bands of a film, as a part of the height.
+const GLOW := preload("res://assets/shaders/crest_glow.gdshader")
 
 var chapter := 1
 var shot := ""
@@ -48,11 +49,8 @@ func _ready() -> void:
 	_faction = maxi(0,Menu.FACTION_BY_CHAPTER[chapter-1])
 	_tint = Style.faction_color(_faction)
 	_crest = _picture(Style.emblem_texture(_faction))
-	_crest.modulate.a = 0.11
-	# Added light: the dark plate around the crest disappears.
-	var glow := CanvasItemMaterial.new()
-	glow.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-	_crest.material = glow
+	_crest.modulate.a = 0.13
+	_crest.material = glow()
 	_portrait = _picture(Style.commander_texture(_faction,true))
 	_over = _label(17,Chrome.GOLD)
 	_title = _label(40,Chrome.TEXT)
@@ -71,6 +69,12 @@ func _ready() -> void:
 		_shots.push_front("route")
 	resized.connect(_layout)
 	_next()
+
+# Added light: the dark plate around the crest disappears.
+static func glow() -> ShaderMaterial:
+	var out := ShaderMaterial.new()
+	out.shader = GLOW
+	return out
 
 func _picture(texture: Texture2D) -> TextureRect:
 	var picture := TextureRect.new()
@@ -181,7 +185,8 @@ func _layout() -> void:
 		left = size.x*0.44
 		wide = size.x-left-edge
 	_over.position = Vector2(left,bar+(tall*0.74 if shot == "route" else tall*0.13))
-	_over.size = Vector2(wide-(140.0 if shot == "command" else 0.0),24)
+	# A line that does not fit whole in its label is not drawn at all.
+	_over.size = Vector2(wide-(140.0 if shot == "command" else 0.0),32)
 	_title.position = _over.position+Vector2(0,25)
 	_title.size = Vector2(wide,54)
 	_title.reset_size()
@@ -192,6 +197,7 @@ func _layout() -> void:
 	start_button.position = Vector2(size.x-edge-start_button.size.x,size.y-bar-76.0)
 	_crest.size = Vector2.ONE*tall
 	_crest.position = Vector2(size.x*0.62-_crest.size.x*0.5,size.y*0.5-_crest.size.y*0.5)
+	_crest.material.set_shader_parameter("box",_crest.size)
 	_portrait.size = Vector2(size.x*0.34,size.x*0.34*113.0/160.0)
 	# As wide as the panel at its foot, where the slanted line comes closest.
 	# Long names take two lines and large letters more: the model gives way.

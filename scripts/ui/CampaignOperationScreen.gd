@@ -150,7 +150,7 @@ func _open_next() -> void:
     else:
         var target := Access.scenario_scene(chapter+1)
         Shell.announce(get_tree(),chapter+1)
-        if not target.is_empty() and get_tree().change_scene_to_file(target) == OK:
+        if not target.is_empty() and Shell.Curtain.open(get_tree(),chapter+1,target) == OK:
             return
         _set_notice("No se pudo abrir el capítulo. Vuelve al mapa de campaña.")
     _departing = false

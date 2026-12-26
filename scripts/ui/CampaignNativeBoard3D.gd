@@ -24,6 +24,9 @@ const ActionShow = preload("res://scripts/ui/CampaignActionShow.gd")
 const HitFeedback = preload("res://scripts/ui/BattleHitFeedback3D.gd")
 const Motion = preload("res://scripts/ui/BattlePublicMotion3D.gd")
 const Leavers = preload("res://scripts/ui/BattleLeavers3D.gd")
+const Loading = preload("res://scripts/ui/BattleLoadingScreen.gd")
+const Curtain = preload("res://scripts/ui/StoryCurtain.gd")
+const ViewMode = preload("res://scripts/ui/BattleViewMode.gd")
 const OBJECTIVE := Color(1.0,0.83,0.29,0.34)
 const SELECTED := Color(1.0,0.86,0.36,0.42)
 var _native_framebuffer = NativeFramebuffer.new()
@@ -80,6 +83,7 @@ var _steps: Variant = null
 var _leaving := Leavers.new() # Drawn although the field no longer has them.
 var _water_clock := 0.0
 var _water_tick := 0.0
+var _cover: Loading # Over the map alone, where no curtain came down.
 
 func _ready() -> void:
     mouse_filter = Control.MOUSE_FILTER_STOP
@@ -156,11 +160,14 @@ func hide_board() -> void:
     if preview != null:
         preview.render_target_update_mode = SubViewport.UPDATE_DISABLED
         _native_framebuffer.disable(holder,preview)
+    Terrain.Shelf.forget_the_rest()
     if is_instance_valid(unit_status):
         unit_status.clear()
         objectives.show_places([])
     forget()
     motion.reset()
+    if is_instance_valid(_cover):
+        _cover.finish()
     if is_instance_valid(scene):
         scene.free()
     scene = null
@@ -260,7 +267,8 @@ func sync_board(field: Dictionary, selected: String, pending: Vector2i,
     var steps: Variant = _steps
     _steps = null
     var old_props: Dictionary = MissionProps.public_positions(mission_props)
-    var rebuild: bool = not is_instance_valid(scene) or field != _saved_field or scenery != _saved_scenery or sight != _saved_sight or player_faction != _saved_faction or night != _night
+    var opening: bool = not is_instance_valid(scene)
+    var rebuild: bool = opening or field != _saved_field or scenery != _saved_scenery or sight != _saved_sight or player_faction != _saved_faction or night != _night
     if rebuild or interactive!=enabled:
         # A release from the previous mission state must never issue an
         # order after a turn, checkpoint, or input-ownership transition.
@@ -304,6 +312,8 @@ func sync_board(field: Dictionary, selected: String, pending: Vector2i,
         _place_water()
         motion.reset()
         motion.apply_headings(scene,dimensions,0)
+        if not _battery_saver:
+            Terrain.Shelf.ask(Terrain.Shelf.KINDS)
         unit_status.names = _unit_names(visual)
         unit_status.refresh(scene,visual,0)
         feedback.set_wounded(unit_status.wounded())
@@ -352,7 +362,25 @@ func sync_board(field: Dictionary, selected: String, pending: Vector2i,
     show()
     preview.render_target_update_mode = SubViewport.UPDATE_ALWAYS
     _resize_target()
+    if rebuild and (opening or Curtain.is_down() or is_instance_valid(_cover) and _cover.revealing()):
+        _light_up()
     return true
+
+# What is drawn for the first time holds the picture while the driver writes
+# its programs: it is met little by little, behind the curtain of the chapter
+# that opens or, in the Academy, behind a cover of its own.
+func _light_up() -> void:
+    if not ViewMode.always_3d() or Curtain.light(scene):
+        return
+    if not is_instance_valid(_cover):
+        if Loading.Warmup.strange(preview) < Loading.FEW:
+            Loading.Warmup.slip(preview)
+            return
+        _cover = Loading.new(Control.new())
+        _cover.what = "el terreno"
+        add_child(_cover)
+    _cover.appear()
+    _cover.reveal(scene)
 
 # Shown as written in the orders of the briefing: "C02_S1" is S1.
 func _unit_names(field: Dictionary) -> Dictionary:
@@ -496,6 +524,12 @@ func _process(_delta: float) -> void:
         return
     if not NativeFramebuffer.projection_ready(holder,preview,camera):
         _reset_input()
+    Terrain.Shelf.tick()
+    if is_instance_valid(_cover) and _cover.visible:
+        if _cover.revealing():
+            _cover.step_reveal()
+        else:
+            _cover.finish()
     if is_instance_valid(_climate):
         _climate.advance(_delta,_battery_saver,GraphicsPrefs.enabled("shadows"),GraphicsPrefs.enabled("weather_effects"))
     _present(_delta)

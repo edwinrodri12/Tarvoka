@@ -1,8 +1,8 @@
 extends RefCounted
 
 # The approved final buildings in battle (Edwin, 24-dic: "asegúrate de que
-# estemos viendo las mejores versiones de todo"). The battle used to draw
-# simple stand-ins of the larger ones even in high quality. The meshes are baked
+# estemos viendo las mejores versiones de todo"), whatever the quality: each one
+# is a single mesh, cheaper than the stand-ins it replaces. The meshes are baked
 # from the Studio models by tools/bake_battle_buildings.gd; only the colours
 # and the crest depend on the nation.
 const Style = preload("res://scripts/ui/VisualStyle.gd")
@@ -13,6 +13,8 @@ const SCALES := {"headquarters":0.156,"city":0.132,"barracks":0.129,"workshop":0
 const FLAG := "tarvoka_finished_building"
 # Tiles of a battle scene with one of these buildings.
 const CELLS := "finished_building_cells"
+# Off, a battle keeps the stand-ins that it had before (for their own tests).
+static var enabled := true
 # Its ground stands just above the coloured tiles of moves and attacks, which
 # used to stain it; the colour shows around it (see BattleRanges3D).
 const LIFT := 0.075
@@ -31,7 +33,7 @@ static func mesh_for(kind: String, level: int) -> ArrayMesh:
 
 # Damaged looks stay with the stand-ins, which have all five of them.
 static func build(kind: String, level: int, faction: int, damage: int = 0) -> MeshInstance3D:
-	if damage != 0 or faction < -1 or faction >= Style.FACTIONS.size():
+	if not enabled or damage != 0 or faction < -1 or faction >= Style.FACTIONS.size():
 		return null
 	var mesh: ArrayMesh = mesh_for(kind,level)
 	if mesh == null:
@@ -66,9 +68,12 @@ static func dress(site: Node3D, kind: String, level: int, faction: int, damage: 
 
 # The drone centre is already its approved model: only its ground rises.
 static func lift(site: Node3D) -> bool:
+	if not enabled:
+		return false
 	for part in site.get_children():
 		if part is Node3D:
 			part.position.y += LIFT*2.0/site.scale.y # Its ground is thinner.
+	site.set_meta(FLAG,"drone_center")
 	return true
 
 static func _paint(kind: String, level: int, faction: int, surface: int, mesh: ArrayMesh, tint: Variant) -> Material:

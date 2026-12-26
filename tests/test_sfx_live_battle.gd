@@ -12,6 +12,7 @@ const Lease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
 var failures:=0
 var cues: Array[String]=[]
 func _initialize() -> void:
+    preload("res://tests/reduced_models.gd").units()
     call_deferred("_run")
 func check(ok: bool,message: String) -> void:
     if not ok:

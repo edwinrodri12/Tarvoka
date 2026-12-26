@@ -297,7 +297,7 @@ func _standing(field: Dictionary) -> Array:
 static func _pose(node: Node, path: String = ".") -> Dictionary:
 	var poses := {}
 	if node is Node3D:
-		if not node.visible or (node is MultiMeshInstance3D and node.multimesh.visible_instance_count == 0):
+		if not node.visible or (node is MultiMeshInstance3D and (node.multimesh == null or node.multimesh.visible_instance_count == 0)):
 			return poses
 		poses[path] = node.transform
 	for child in node.get_children():

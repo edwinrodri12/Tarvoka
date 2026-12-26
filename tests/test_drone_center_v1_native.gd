@@ -14,6 +14,7 @@ const Probe=preload("res://scripts/ui/City3DPerfProbeV7.gd")
 const OUTPUT:String="res://artifacts/drone_center_native_v1"
 
 func _initialize() -> void:
+    preload("res://tests/reduced_models.gd").buildings()
     call_deferred("_run")
 
 static func find_drone(scene:Node3D,at:Vector2i) -> Node3D:

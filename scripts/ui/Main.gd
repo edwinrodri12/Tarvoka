@@ -60,6 +60,7 @@ const Winter = preload("res://scripts/ui/WinterBattleBiome.gd")
 const BattleView3D = preload("res://scripts/ui/Battle3DMapView.gd")
 const BattleTerrain = preload("res://scripts/ui/BattleTerrain3D.gd")
 const BattleLoading = preload("res://scripts/ui/BattleLoadingScreen.gd")
+const Curtain = preload("res://scripts/ui/StoryCurtain.gd")
 const ImmersiveHud = preload("res://scripts/ui/ImmersiveBattleHud.gd")
 const MenuSafeLayout = preload("res://scripts/ui/MenuSafeLayout.gd")
 const MenuSafeRect = preload("res://scripts/ui/MobileSafeRect.gd")
@@ -4053,18 +4054,29 @@ func _prepare_default_battle_3d() -> void:
         var high_quality: bool = prefer and not board.battery_saver
         pending = BattleTerrain.pending_models(board.state,viewer,high_quality)
         if not pending.is_empty():
-            if not is_instance_valid(_battle_loading):
-                _battle_loading = BattleLoading.new()
-                add_child(_battle_loading)
-            if not _battle_loading.visible:
-                _battle_loading.present(board.state,viewer,bool(board.ai_enabled))
+            _ready_battle_loading()
             # The screen must be on display before the first long step.
             if _battle_loading.advance(pending.size()):
                 BattleTerrain.prepare_model(board.state,viewer,high_quality,pending[0])
             return
     _open_default_battle_3d()
+    # Its units are at hand, but it is the first one with these biomes and
+    # effects: they are still drawn little by little.
+    if _live_3d_covers_board() and not (is_instance_valid(_battle_loading) and _battle_loading.visible):
+        if BattleLoading.Warmup.strange(battle_3d_view.preview) >= BattleLoading.FEW:
+            _ready_battle_loading()
+            _battle_loading.appear()
+        else:
+            BattleLoading.Warmup.slip(battle_3d_view.preview)
     if is_instance_valid(_battle_loading) and not (_live_3d_covers_board() and _battle_loading.reveal(battle_3d_view._scene)):
         _battle_loading.finish()
+
+func _ready_battle_loading() -> void:
+    if not is_instance_valid(_battle_loading):
+        _battle_loading = BattleLoading.new()
+        add_child(_battle_loading)
+    if not _battle_loading.visible:
+        _battle_loading.present(board.state,0 if board.ai_enabled else int(board.state.get("faction",0)),bool(board.ai_enabled))
 
 func _default_3d_can_open() -> bool:
     if not _default_live_3d or board == null or board.state.is_empty():
@@ -4197,38 +4209,41 @@ func _launch_story_chapter(chapter_id: int) -> void:
     if chapter_id == 1:
         _open_campaign()
     elif chapter_id == 2 and CampaignAccess.can_start_c02():
-        get_tree().change_scene_to_file("res://scenes/CampaignChapter02.tscn")
+        _open_chapter(chapter_id)
     elif chapter_id == 3 and CampaignAccess.can_start_c03():
-        get_tree().change_scene_to_file("res://scenes/CampaignChapter03.tscn")
+        _open_chapter(chapter_id)
     elif chapter_id == 4 and CampaignAccess.can_start_c04():
-        get_tree().change_scene_to_file("res://scenes/CampaignChapter04.tscn")
+        _open_chapter(chapter_id)
     elif chapter_id == 5 and CampaignAccess.can_start_c05():
-        get_tree().change_scene_to_file("res://scenes/CampaignChapter05.tscn")
+        _open_chapter(chapter_id)
     elif chapter_id == 6 and CampaignAccess.can_start_c06():
-        get_tree().change_scene_to_file("res://scenes/CampaignChapter06.tscn")
+        _open_chapter(chapter_id)
     elif chapter_id == 7 and CampaignAccess.can_start_c07():
-        get_tree().change_scene_to_file("res://scenes/CampaignChapter07.tscn")
+        _open_chapter(chapter_id)
     elif chapter_id == 8 and CampaignAccess.can_start_c08():
-        get_tree().change_scene_to_file("res://scenes/CampaignChapter08.tscn")
+        _open_chapter(chapter_id)
     elif chapter_id == 9 and CampaignAccess.can_start_c09():
-        get_tree().change_scene_to_file("res://scenes/CampaignChapter09.tscn")
+        _open_chapter(chapter_id)
     elif chapter_id == 10 and CampaignAccess.can_start_c10():
-        get_tree().change_scene_to_file("res://scenes/CampaignChapter10.tscn")
+        _open_chapter(chapter_id)
     elif chapter_id == 11 and CampaignAccess.can_start_c11():
-        get_tree().change_scene_to_file("res://scenes/CampaignChapter11.tscn")
+        _open_chapter(chapter_id)
     elif chapter_id == 12 and CampaignAccess.can_start_c12():
-        get_tree().change_scene_to_file("res://scenes/CampaignChapter12.tscn")
+        _open_chapter(chapter_id)
     elif chapter_id == 13 and CampaignAccess.can_start_c13():
-        get_tree().change_scene_to_file("res://scenes/CampaignChapter13.tscn")
+        _open_chapter(chapter_id)
     else:
         var scene: String = CampaignAccess.scenario_scene(chapter_id)
         if not scene.is_empty():
-            get_tree().change_scene_to_file(scene)
+            _open_chapter(chapter_id,scene)
+
+func _open_chapter(number: int, scene: String = "") -> void:
+    Curtain.open(get_tree(),number,scene if not scene.is_empty() else "res://scenes/CampaignChapter%02d.tscn" % number)
 
 func _open_campaign() -> void:
     # Main keeps the existing skirmish autosave unchanged. Campaign resumes
     # independently when its own scene opens.
-    get_tree().change_scene_to_file("res://scenes/CampaignChapter01.tscn")
+    _open_chapter(1)
 
 func _open_faction_gallery() -> void:
     if faction_gallery != null:

@@ -2,7 +2,7 @@ extends SceneTree
 
 # Edwin (S23 Ultra, 23-dic): the carrier, IFV, artillery, SPG and rocket
 # launcher were drawn in battle with much older reduced models than the ones
-# in the shop. High quality must draw the finished sculpts, still animated.
+# in the shop. Every quality must draw the finished sculpts, still animated.
 const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
 const Cache = preload("res://scripts/ui/UnitModelTemplateCache.gd")
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
@@ -55,9 +55,7 @@ func _run() -> void:
 				if model == null:
 					continue
 				var finished: bool = bool(model.get_meta(Cache.FINISHED[art],false))
-				_check(finished == high,"%s finished=%s at high=%s" % [id,finished,high])
-				if not high:
-					continue
+				_check(finished,"%s is not the finished one at high=%s" % [id,high])
 				_check(_triangles(model) > 40000,"%s has only %d triangles" % [id,_triangles(model)])
 				var rest: Transform3D = model.transform
 				var shown := 0
@@ -72,30 +70,29 @@ func _run() -> void:
 				_check(Models.pose_model(art,model,"move",0.4,Vector2i(0,-1)),id+" move")
 				Models.restore_model_pose(art,model)
 				_check(model.transform.is_equal_approx(rest),id+" does not return to rest")
-		if high:
-			var driver: Node = scene.get_node_or_null("G11V29_AccionesBatalla")
-			_check(driver != null,"no launcher driver")
-			if driver != null:
-				var launcher := scene.get_node("Unidad3D_A_mlrs") as Node3D
-				var other := scene.get_node("Unidad3D_B_mlrs") as Node3D
-				var home: Vector3 = launcher.position
-				_check(driver.play("A_mlrs","attack",home,Vector2i(1,0)),"driver rejects the finished launcher")
-				driver.set_process(false)
-				var seen := 0
-				for i in range(16):
-					driver.advance(0.1)
-					seen = maxi(seen,_rockets(launcher))
-					_check(_rockets(other) == 0,"the other launcher fires too")
-				driver.advance(1.0)
-				_check(seen > 0 and not driver.active() and _rockets(launcher) == 0,"salvo seen=%d" % seen)
-				_check(driver.play("A_mlrs","move",home+Vector3(-2,0,0),Vector2i(1,0)),"driver move")
-				driver.set_process(false)
-				driver.advance(0.4)
-				_check(launcher.position.x < home.x and launcher.position.x > home.x-2.0,"move does not travel")
-				driver.advance(2.0)
-				_check(launcher.position.is_equal_approx(home),"move does not arrive")
+		var driver: Node = scene.get_node_or_null("G11V29_AccionesBatalla")
+		_check(driver != null,"no launcher driver")
+		if driver != null:
+			var launcher := scene.get_node("Unidad3D_A_mlrs") as Node3D
+			var other := scene.get_node("Unidad3D_B_mlrs") as Node3D
+			var home: Vector3 = launcher.position
+			_check(driver.play("A_mlrs","attack",home,Vector2i(1,0)),"driver rejects the finished launcher")
+			driver.set_process(false)
+			var seen := 0
+			for i in range(16):
+				driver.advance(0.1)
+				seen = maxi(seen,_rockets(launcher))
+				_check(_rockets(other) == 0,"the other launcher fires too")
+			driver.advance(1.0)
+			_check(seen > 0 and not driver.active() and _rockets(launcher) == 0,"salvo seen=%d" % seen)
+			_check(driver.play("A_mlrs","move",home+Vector3(-2,0,0),Vector2i(1,0)),"driver move")
+			driver.set_process(false)
+			driver.advance(0.4)
+			_check(launcher.position.x < home.x and launcher.position.x > home.x-2.0,"move does not travel")
+			driver.advance(2.0)
+			_check(launcher.position.is_equal_approx(home),"move does not arrive")
 		scene.queue_free()
 		await process_frame
 	if failures == 0:
-		print("PASS finished vehicles: high quality draws and animates the finished sculpts")
+		print("PASS finished vehicles: every quality draws and animates the finished sculpts")
 	quit(0 if failures == 0 else 1)

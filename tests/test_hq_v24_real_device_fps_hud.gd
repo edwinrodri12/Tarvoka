@@ -10,6 +10,7 @@ const Scenarios=preload("res://scripts/core/Scenarios.gd")
 const Roles=preload("res://scripts/core/UnitRoles.gd")
 
 func _initialize() -> void:
+    preload("res://tests/reduced_models.gd").buildings()
     call_deferred("_run")
 
 func _run() -> void:
