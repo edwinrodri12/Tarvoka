@@ -54,7 +54,7 @@ jobs:
             [ "$((number % 4))" = "$PART" ] || continue
             started=$SECONDS
             # The tool gives each suite its own empty profile.
-            run=(python3 tools/run_isolated_godot_qa.py --godot "$godot" --timeout 900)
+            run=(python3 tools/run_isolated_godot_qa.py --godot "$godot" --timeout 600)
             if [ "$mode" = window ]; then
               run=(xvfb-run -a -s "-screen 0 1280x720x24" env LIBGL_ALWAYS_SOFTWARE=1 "${run[@]}" --renderer gl_compatibility)
             fi
