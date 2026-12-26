@@ -43,7 +43,8 @@ jobs:
         env:
           PART: ${{ matrix.part }}
         run: |
-          set -uo pipefail
+          # A suite that ends badly must not stop the ones that follow.
+          set +e -uo pipefail
           godot=/tmp/Godot_v4.3-stable_linux.x86_64
           failed=()
           number=0
@@ -60,8 +61,9 @@ jobs:
             TARVOKA_QA_PROFILE="$profile" XDG_DATA_HOME="$profile" \
               timeout --signal=TERM --kill-after=5s 900s "${run[@]}" \
               --path . --script "res://tests/$test.gd" > "/tmp/$test.log" 2>&1 < /dev/null
+            code=$?
             if ! grep -q '^PASS' "/tmp/$test.log" || grep -qE 'SCRIPT ERROR:|Parse Error:|Assertion failed|^FAIL' "/tmp/$test.log"; then
-              echo "::error::$test"
+              echo "::error::$test (exit $code)"
               grep -E '^PASS|^FAIL|ERROR|at: .*res://' "/tmp/$test.log" | head -n 40
               failed+=("$test")
             else
