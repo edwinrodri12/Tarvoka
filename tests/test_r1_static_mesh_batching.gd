@@ -176,6 +176,8 @@ func _run() -> void:
 		quit(1)
 
 func _check_live_battle() -> void:
+	# The stand-ins: the finished buildings of an ordinary battle are one mesh.
+	preload("res://tests/reduced_models.gd").buildings()
 	Cache.clear()
 	root.size = Vector2i(1280, 720)
 	var main: Control = load("res://scenes/Main.tscn").instantiate()

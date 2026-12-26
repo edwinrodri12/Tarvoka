@@ -89,6 +89,8 @@ func _check_city_lod_independent() -> void:
 		fresh.free()
 
 func _check_live_scene() -> void:
+	# The stand-ins: an ordinary battle does not make them any more.
+	preload("res://tests/reduced_models.gd").buildings()
 	var state := _economy_state()
 	Cache.clear()
 	Terrain.clear_chunk_cache()
