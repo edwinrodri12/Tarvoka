@@ -25,17 +25,42 @@ static func map_size(terrain: Array) -> Vector2i:
 static func supported_size(size: Vector2i) -> bool:
     return size == Vector2i(WIDTH, HEIGHT) or size in LARGE_SIZES
 
+# The last fields found to be valid, kept apart from whoever may change them. A
+# turn asks about the same ones hundreds of times (the real one, and the ones
+# with what each side has not explored), from the game and from the thread of
+# the computer, and comparing two fields is much cheaper than reading one tile
+# by tile.
+const FIELDS := 4
+static var _fields: Array = []
+static var _fields_lock := Mutex.new()
+
 static func valid_terrain(terrain: Array) -> bool:
+    return not field(terrain).is_empty()
+
+# The copy kept of a valid field, the same one as long as its tiles are the
+# same: to be compared with is_same(), and never written. Empty if not valid.
+static func field(terrain: Array) -> Array:
+    _fields_lock.lock()
+    var known: Array = _fields
+    _fields_lock.unlock()
+    for one: Array in known:
+        if terrain == one:
+            return one
     var dims: Vector2i = map_size(terrain)
     if not supported_size(dims) or dims.x * dims.y > MAX_AREA:
-        return false
+        return []
     for row in terrain:
         if not (row is Array) or row.size() != dims.x:
-            return false
+            return []
         for tile in row:
             if not (tile is String) or not TERRAIN_COST.has(tile):
-                return false
-    return true
+                return []
+    var copy: Array = terrain.duplicate(true)
+    # A new list each time: the other thread may be reading the old one.
+    _fields_lock.lock()
+    _fields = [copy]+_fields.slice(0,FIELDS-1)
+    _fields_lock.unlock()
+    return copy
 
 # No-argument calls keep legacy 10x8 behavior. Authoritative actions must
 # explicitly supply the actual terrain array before checking boundaries.

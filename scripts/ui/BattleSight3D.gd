@@ -14,6 +14,7 @@ const FOG := "fog_of_war"
 # What is left of each colour where nobody looks: darker, and a little colder.
 const MEMORY := Color(0.42,0.46,0.54)
 const MIST := preload("res://assets/shaders/mist.gdshader")
+const Grain = preload("res://scripts/ui/TerrainSurfaceFinish3D.gd")
 # Over the ground, its roads and its snow, under the units.
 const LIFT := 0.10
 # How much over the ground BattleStudioMountain3D already lifts its rock.
@@ -149,6 +150,8 @@ static func lay_out(tool: SurfaceTool) -> ArrayMesh:
 # A building or a camp where nobody looks now, as dark as its ground. Also the
 # parts it changes for others when the camera comes near.
 static func remember(model: Node3D) -> void:
+	if model.child_entered_tree.is_connected(_darken):
+		return # The one of the last scene.
 	_darken(model)
 	model.child_entered_tree.connect(_darken)
 
@@ -179,18 +182,23 @@ static func _expose() -> void:
 	_sheet.set_shader_parameter("light",_light)
 	_sheet.set_shader_parameter("drift",_drift)
 
+# The battle takes the one that tools/bake_ground_pictures.gd kept.
+static func mist_picture() -> Image:
+	var noise := FastNoiseLite.new()
+	noise.seed = 43
+	noise.frequency = 0.012
+	noise.fractal_octaves = 4
+	var clouds: Image = noise.get_seamless_image(256,256)
+	clouds.generate_mipmaps()
+	return clouds
+
 static func _mist() -> ShaderMaterial:
 	if _sheet == null:
 		_pictures()
-		var noise := FastNoiseLite.new()
-		noise.seed = 43
-		noise.frequency = 0.012
-		noise.fractal_octaves = 4
-		var clouds: Image = noise.get_seamless_image(256,256)
-		clouds.generate_mipmaps()
+		var clouds: Texture2D = Grain.ready_made("mist")
 		_sheet = ShaderMaterial.new()
 		_sheet.shader = MIST
-		_sheet.set_shader_parameter("clouds",ImageTexture.create_from_image(clouds))
+		_sheet.set_shader_parameter("clouds",clouds if clouds != null else ImageTexture.create_from_image(mist_picture()))
 		_sheet.set_shader_parameter("known",_known_picture)
 		_sheet.set_shader_parameter("sight_frame",_frame)
 		# Over the ground, its snow and the foot of the mountains; under the

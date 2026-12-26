@@ -44,7 +44,8 @@ static func visible_cells(state: Dictionary, faction: int) -> Dictionary:
     if faction not in [0, 1] or not state.get("units") is Array:
         return visible
     var terrain: Array = state.get("terrain", []) if state.get("terrain") is Array else []
-    if not Rules.valid_terrain(terrain):
+    var land: Array = Rules.field(terrain)
+    if land.is_empty():
         return visible
     var dimensions: Vector2i = Rules.map_size(terrain)
     if not enabled(state):
@@ -52,30 +53,59 @@ static func visible_cells(state: Dictionary, faction: int) -> Dictionary:
             for x in range(dimensions.x):
                 visible[Vector2i(x, y)] = true
         return visible
+    # Everything that watches for this side, in order: column, row and reach.
+    var watchers := PackedInt32Array()
     for unit in state["units"]:
         if not _valid_sight_record(unit) or unit["hp"]<=0 or unit["faction"]!=faction:
             continue
         var center:Vector2i=unit["pos"]
         if not Rules.inside(center,terrain):
             continue
-        var radius:int=clampi(unit.get("vision",DEFAULT_VISION),1,MAX_VISION)
-        _add_sight(visible, terrain, dimensions, center, radius)
+        watchers.append(center.x)
+        watchers.append(center.y)
+        watchers.append(clampi(unit.get("vision",DEFAULT_VISION),1,MAX_VISION))
     # F2: owned economic sites (cities, factories, ports...) grant local
     # sight to their CURRENT owner, even without a garrison. Neutral and
     # malformed entries grant nothing. Relays and camps are separate systems.
     if SITE_VISION_RADIUS > 0:
         for center in owned_site_cells(state, faction, terrain):
-            _add_sight(visible, terrain, dimensions, center, SITE_VISION_RADIUS)
+            watchers.append(center.x)
+            watchers.append(center.y)
+            watchers.append(SITE_VISION_RADIUS)
     # Recon camps use exactly the optimized unit sight predicate, without
     # needing a unit on the tile; only the owning faction receives vision.
     var camps:Variant=state.get("camps",[])
-    if not camps is Array or camps.is_empty():
-        return visible
-    # Public entries have legal profiles and unambiguous coordinates.
-    for camp in Camps.public_entries(state):
-        if camp["kind"]!="reconocimiento" or camp["owner"]!=faction:
-            continue
-        _add_sight(visible, terrain, dimensions, camp["pos"], int(camp["vision"]))
+    if camps is Array and not camps.is_empty():
+        # Public entries have legal profiles and unambiguous coordinates.
+        for camp in Camps.public_entries(state):
+            if camp["kind"]!="reconocimiento" or camp["owner"]!=faction:
+                continue
+            watchers.append(camp["pos"].x)
+            watchers.append(camp["pos"].y)
+            watchers.append(int(camp["vision"]))
+    return _sight(watchers, land, dimensions)
+
+# The last sights worked out: what was watching, over which land, and the cells.
+# Preparing and confirming one order asks for the same sight a dozen times. The
+# thread of the computer asks too, so the list is replaced and never changed.
+const SIGHTS := 8
+static var _sights: Array = []
+static var _sights_lock := Mutex.new()
+
+static func _sight(watchers: PackedInt32Array, land: Array, dimensions: Vector2i) -> Dictionary:
+    _sights_lock.lock()
+    var known: Array = _sights
+    _sights_lock.unlock()
+    for one: Array in known:
+        if is_same(one[1],land) and one[0] == watchers:
+            return one[2].duplicate()
+    var visible: Dictionary = {}
+    for i in range(0,watchers.size(),3):
+        _add_sight(visible, land, dimensions, Vector2i(watchers[i],watchers[i+1]), watchers[i+2])
+    var mine: Array = [watchers,land,visible.duplicate()]
+    _sights_lock.lock()
+    _sights = [mine]+_sights.slice(0,SIGHTS-1)
+    _sights_lock.unlock()
     return visible
 
 # Provisional F2 radius (Manhattan, includes the site tile). Balance may
@@ -219,8 +249,10 @@ static func _merge_explored(state: Dictionary, faction: int, visible: Dictionary
     var saved = explored.get(str(faction), [])
     if not saved is Array:
         return visible
+    var terrain: Array = state["terrain"]
+    var board := Rect2i(Vector2i.ZERO,Vector2i(Rules.WIDTH,Rules.HEIGHT) if terrain.is_empty() else Rules.map_size(terrain))
     for cell in saved:
-        if cell is Vector2i and Rules.inside(cell,state.get("terrain",[])):
+        if cell is Vector2i and board.has_point(cell):
             visible[cell] = true
     return visible
 

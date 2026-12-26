@@ -264,7 +264,8 @@ func _check_battle(keys: Array, hq: bool) -> void:
 	check(end_hp < start_hp, "battle dealt real damage")
 	if hq:
 		check(made > 0 and pieced == 0, "every unit comes from its file (%d, %d by pieces)" % [made, pieced])
-		check(Shelf.reads - reads <= Shelf.KINDS.size() - logical.size(), "no file is read twice")
+		# The kinds that are not in the battle are read ahead, and the camps.
+		check(Shelf.reads - reads <= Shelf.KINDS.size() + Shelf.CAMPS.size() - logical.size(), "no file is read twice")
 	else:
 		check(Cache.hits > hits_before, "battle reused templates")
 		check(made == 0, "every unit is built by pieces")

@@ -6,6 +6,8 @@ extends Control
 # 3D map draws, above every VISIBLE unit model, a health bar with its hit
 # points and a capture badge over each visible occupying unit. The scene
 # already contains the visibility mask used to render those models.
+# Each bar is drawn when what it says changes, and then only carried to where
+# its unit is: drawing them all in every frame took longer than all the rest.
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
@@ -23,6 +25,24 @@ var _preview: SubViewport
 var _camera: Camera3D
 var _units: Array = []
 var _captures: Array = []
+# From the back to the front: the bars, the captures, and the numbers that this
+# control draws itself.
+var _bars := Node2D.new()
+var _cards := Node2D.new()
+# For each unit, in their order: its bar, what it says and where it is.
+var _plates: Array[Dictionary] = []
+# The captures as they are written now, and when they were drawn.
+var _written: Array[Dictionary] = []
+var _written_at := -1000
+var _area: Rect2
+var _stale := true
+const PULSE := 50 # ms
+# The screen of a flat camera: a point of it and one step along each axis.
+var _flat := false
+var _origin: Vector2
+var _along_x: Vector2
+var _along_y: Vector2
+var _along_z: Vector2
 var show_enemy_health := true
 # Story missions name their units in the briefing ("G1", "E"): unit id -> name.
 var names: Dictionary = {}
@@ -36,6 +56,10 @@ func _ready() -> void:
 	name = "EstadoUnidades3D"
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for part in [_bars, _cards]:
+		part.show_behind_parent = true
+		add_child(part)
+	_cards.draw.connect(_draw_cards)
 
 func bind(holder: Control, preview: SubViewport, camera: Camera3D) -> void:
 	_holder = holder
@@ -45,6 +69,7 @@ func bind(holder: Control, preview: SubViewport, camera: Camera3D) -> void:
 func clear() -> void:
 	_units.clear()
 	_captures.clear()
+	_stale = true
 	queue_redraw()
 
 static func max_hp(unit: Dictionary) -> int:
@@ -59,6 +84,7 @@ static func max_hp(unit: Dictionary) -> int:
 func refresh(scene: Node3D, state: Dictionary, viewer: int) -> void:
 	_units.clear()
 	_captures.clear()
+	_stale = true
 	if not is_instance_valid(scene) or not state.get("units") is Array:
 		queue_redraw()
 		return
@@ -139,7 +165,23 @@ func _process(_delta: float) -> void:
 	if is_visible_in_tree() and (not _units.is_empty() or not _captures.is_empty() or (feedback != null and feedback.busy())):
 		queue_redraw()
 
+# With a flat camera, where a point is on the screen is a sum. Asking the
+# engine for every unit in every frame is several times dearer.
+func _aim() -> void:
+	_flat = is_instance_valid(_camera) and is_instance_valid(_preview) and is_instance_valid(_holder) and _camera.is_inside_tree() \
+		and _camera.projection == Camera3D.PROJECTION_ORTHOGONAL and _preview.size.x >= 2 and _preview.size.y >= 2
+	if not _flat:
+		return
+	var grow: Vector2 = _holder.size / Vector2(_preview.size)
+	var origin: Vector2 = _camera.unproject_position(Vector3.ZERO)
+	_origin = _holder.position + origin * grow
+	_along_x = (_camera.unproject_position(Vector3.RIGHT) - origin) * grow
+	_along_y = (_camera.unproject_position(Vector3.UP) - origin) * grow
+	_along_z = (_camera.unproject_position(Vector3.BACK) - origin) * grow
+
 func _to_screen(world: Vector3) -> Vector2:
+	if _flat:
+		return _origin + _along_x * world.x + _along_y * world.y + _along_z * world.z
 	if not is_instance_valid(_camera) or not is_instance_valid(_preview) or not is_instance_valid(_holder):
 		return Vector2.INF
 	if _camera.is_position_behind(world) or _preview.size.x < 2 or _preview.size.y < 2:
@@ -171,6 +213,7 @@ func badges() -> Array[Rect2]:
 	var covered: Array[Rect2] = []
 	if not is_instance_valid(_holder):
 		return covered
+	_aim()
 	var k: float = _scale()
 	for entry in _units:
 		var at: Vector2 = _health_at(entry)
@@ -185,21 +228,59 @@ func _draw() -> void:
 	var area := Rect2(_holder.position, _holder.size)
 	var unit_scale: float = _scale()
 	var font: Font = get_theme_default_font()
-	for entry in _units:
-		var at: Vector2 = _health_at(entry)
-		if not at.is_finite():
-			continue
-		var shown: Array = _shown(entry)
-		_draw_health(at, shown[0], shown[1], int(entry["max"]), bool(entry["friendly"]), unit_scale, font, entry["nation"])
-		if names.has(entry["id"]):
-			_draw_name(at, names[entry["id"]], unit_scale, font)
-	for tag in _tags(area, unit_scale, font):
-		_draw_capture(tag["box"], tag["entry"], unit_scale, font, tag["brief"])
+	_aim()
+	# In whole dots of the real screen, for the letters to stay sharp.
+	var dot: float = 1.0 / maxf(get_viewport().get_final_transform().get_scale().x, 0.1)
+	for i in maxi(_units.size(), _plates.size()):
+		if i == _plates.size():
+			var bar := Node2D.new()
+			_bars.add_child(bar)
+			bar.draw.connect(_draw_plate.bind(i))
+			_plates.append({"bar": bar, "said": [], "at": Vector2.INF})
+		var plate: Dictionary = _plates[i]
+		var entry: Dictionary = _units[i] if i < _units.size() else {}
+		var at: Vector2 = _health_at(entry) if not entry.is_empty() else Vector2.INF
+		if at.is_finite():
+			at = at.snapped(Vector2(dot, dot))
+			var shown: Array = _shown(entry)
+			var said: Array = [shown[0], shown[1], entry["max"], entry["friendly"], entry["nation"], names.get(entry["id"], ""), unit_scale]
+			if said != plate["said"]:
+				plate["said"] = said
+				plate["bar"].queue_redraw()
+		if at != plate["at"]:
+			plate["at"] = at
+			plate["bar"].visible = at.is_finite()
+			if at.is_finite():
+				plate["bar"].position = at
+			_stale = true
+	if _stale or area != _area:
+		_stale = false
+		_area = area
+		_written = _tags(area, unit_scale, font)
+		_cards.queue_redraw()
+		_written_at = Time.get_ticks_msec()
+	elif Time.get_ticks_msec() - _written_at >= PULSE and _written.any(func(tag: Dictionary) -> bool: return tag["entry"]["now"]):
+		_cards.queue_redraw()
+		_written_at = Time.get_ticks_msec()
 	if feedback != null:
 		for number in feedback.numbers_now():
 			var at: Vector2 = _to_screen(number["world"])
 			if at.is_finite() and area.has_point(at):
 				_draw_number(at, number, unit_scale, font)
+
+func _draw_plate(i: int) -> void:
+	var said: Array = _plates[i]["said"]
+	if said.is_empty():
+		return
+	var bar: Node2D = _plates[i]["bar"]
+	var font: Font = get_theme_default_font()
+	_draw_health(bar, said[0], said[1], int(said[2]), said[3], said[6], font, said[4])
+	if not said[5].is_empty():
+		_draw_name(bar, said[5], said[6], font)
+
+func _draw_cards() -> void:
+	for tag in _written:
+		_draw_capture(tag["box"], tag["entry"], _scale(), get_theme_default_font(), tag["brief"])
 
 # The captures that are written now, each with its place. Whoever is still on
 # its way to the building has not taken anything yet (a recoil is not a walk).
@@ -212,6 +293,9 @@ const WIDEST := 2.4
 const WIDEST_LOSS := 3.2
 func _tags(area: Rect2, k: float, font: Font) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
+	if _captures.is_empty():
+		return out
+	_aim()
 	for entry in _captures:
 		if not is_instance_valid(entry["model"]):
 			continue
@@ -245,12 +329,12 @@ func _capture_box(entry: Dictionary, at: Vector2, area: Rect2, k: float, font: F
 	var room: Rect2 = area.grow(-3.0 * k)
 	return Rect2((at - Vector2(size.x * 0.5, size.y)).clamp(room.position, (room.end - size).max(room.position)), size)
 
-func _draw_name(at: Vector2, text: String, k: float, font: Font) -> void:
+func _draw_name(bar: Node2D, text: String, k: float, font: Font) -> void:
 	var size: int = int(round(14.0 * k))
 	var width: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-	var place := Vector2(at.x - width * 0.5, at.y - 11.0 * k)
-	draw_string_outline(font, place, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, int(round(6.0 * k)), Color(0.02, 0.05, 0.08, 0.95))
-	draw_string(font, place, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color.WHITE)
+	var place := Vector2(-width * 0.5, -11.0 * k)
+	bar.draw_string_outline(font, place, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, int(round(6.0 * k)), Color(0.02, 0.05, 0.08, 0.95))
+	bar.draw_string(font, place, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color.WHITE)
 
 # Pops up over the unit when the shot lands, holds, rises and fades.
 func _draw_number(at: Vector2, number: Dictionary, k: float, font: Font) -> void:
@@ -276,42 +360,42 @@ func _draw_number(at: Vector2, number: Dictionary, k: float, font: Font) -> void
 		draw_string_outline(font, under, note, HORIZONTAL_ALIGNMENT_LEFT, -1, note_size, int(round(6.0 * k)), Color(0.04, 0.02, 0.02, 0.92 * fade))
 		draw_string(font, under, note, HORIZONTAL_ALIGNMENT_LEFT, -1, note_size, Color(Color("#FFE08F"), fade))
 
-func _draw_health(at: Vector2, hp: float, before: float, top: int, friendly: bool, k: float, font: Font, nation: Color = Color.TRANSPARENT) -> void:
+func _draw_health(on: Node2D, hp: float, before: float, top: int, friendly: bool, k: float, font: Font, nation: Color = Color.TRANSPARENT) -> void:
 	var ratio: float = clampf(hp / float(maxi(top, 1)), 0.0, 1.0)
 	var fill: Color = FULL if ratio > 0.6 else (HALF if ratio > 0.3 else LOW)
 	var edge: Color = FRIEND if friendly else FOE
 	var w: float = 38.0 * k
 	var h: float = 6.0 * k
 	var badge: float = 15.0 * k
-	var bar := Rect2(at.x - w * 0.5 + badge * 0.5, at.y - h * 0.5, w, h)
-	draw_rect(bar.grow(1.5 * k), BACK)
+	var bar := Rect2(-w * 0.5 + badge * 0.5, -h * 0.5, w, h)
+	on.draw_rect(bar.grow(1.5 * k), BACK)
 	if before > hp:
 		# What the hit just took, still white for a moment.
-		draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(before / float(maxi(top, 1)), 0.0, 1.0), bar.size.y)), Color(1.0, 0.96, 0.88))
-	draw_rect(Rect2(bar.position, Vector2(bar.size.x * ratio, bar.size.y)), fill)
+		on.draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(before / float(maxi(top, 1)), 0.0, 1.0), bar.size.y)), Color(1.0, 0.96, 0.88))
+	on.draw_rect(Rect2(bar.position, Vector2(bar.size.x * ratio, bar.size.y)), fill)
 	if top > 1 and top <= 16:
 		for i in range(1, top):
 			var x: float = bar.position.x + bar.size.x * float(i) / float(top)
-			draw_line(Vector2(x, bar.position.y), Vector2(x, bar.end.y), BACK, maxf(1.0, k))
-	draw_rect(bar.grow(1.5 * k), edge, false, maxf(1.0, k))
+			on.draw_line(Vector2(x, bar.position.y), Vector2(x, bar.end.y), BACK, maxf(1.0, k))
+	on.draw_rect(bar.grow(1.5 * k), edge, false, maxf(1.0, k))
 	# Hit points in a small team-coloured badge left of the bar.
-	var box := Rect2(bar.position.x - badge - 2.0 * k, at.y - badge * 0.5, badge, badge)
+	var box := Rect2(bar.position.x - badge - 2.0 * k, -badge * 0.5, badge, badge)
 	var ground: Color = edge.darkened(0.55) if nation.a < 0.5 else nation.darkened(0.30)
 	if friendly:
-		draw_rect(box, ground)
-		draw_rect(box, edge, false, maxf(1.0, k))
+		on.draw_rect(box, ground)
+		on.draw_rect(box, edge, false, maxf(1.0, k))
 	else:
 		# Another shape besides another colour: whoever cannot tell the two
 		# colours apart still knows whose it is.
 		var c: Vector2 = box.get_center()
 		var reach: float = badge * 0.78
 		var rhomb := PackedVector2Array([c + Vector2(0, -reach), c + Vector2(reach, 0), c + Vector2(0, reach), c + Vector2(-reach, 0), c + Vector2(0, -reach)])
-		draw_colored_polygon(rhomb.slice(0, 4), ground)
-		draw_polyline(rhomb, edge, maxf(1.0, 1.3 * k))
+		on.draw_colored_polygon(rhomb.slice(0, 4), ground)
+		on.draw_polyline(rhomb, edge, maxf(1.0, 1.3 * k))
 	var size: int = int(round(11.0 * k))
 	var text := str(ceili(hp))
 	var tw: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-	draw_string(font, Vector2(box.get_center().x - tw * 0.5, box.get_center().y + size * 0.36), text,
+	on.draw_string(font, Vector2(box.get_center().x - tw * 0.5, box.get_center().y + size * 0.36), text,
 		HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color.WHITE)
 
 # Edwin (21-dic): the capture shows "cuánto lleva y cuánto le falta", with
@@ -374,29 +458,29 @@ func _draw_capture(box: Rect2, entry: Dictionary, k: float, font: Font, brief: b
 	var note_size: int = int(round(11.0 * k))
 	var pad: float = (5.0 if brief else 7.0) * k
 	var bar_h: float = (6.0 if brief else 8.0) * k
-	draw_rect(box, BACK)
-	draw_rect(box, tint, false, maxf(1.0, 1.5 * k))
+	_cards.draw_rect(box, BACK)
+	_cards.draw_rect(box, tint, false, maxf(1.0, 1.5 * k))
 	var w: float = box.size.x
 	var y: float = box.position.y + (pad if not brief else 3.0 * k) + title_size * 0.85
 	var words: Array[String] = capture_brief(info, bool(entry["friendly"]), bool(entry.get("mine", true)))
-	draw_string(font, Vector2(box.position.x + pad, y), words[0] if brief else info["title"], HORIZONTAL_ALIGNMENT_LEFT, -1, title_size, tint.lightened(0.35))
-	draw_string(font, Vector2(box.position.x + pad, y), words[1] if brief else "%d%%" % int(info["percent"]), HORIZONTAL_ALIGNMENT_RIGHT,
+	_cards.draw_string(font, Vector2(box.position.x + pad, y), words[0] if brief else info["title"], HORIZONTAL_ALIGNMENT_LEFT, -1, title_size, tint.lightened(0.35))
+	_cards.draw_string(font, Vector2(box.position.x + pad, y), words[1] if brief else "%d%%" % int(info["percent"]), HORIZONTAL_ALIGNMENT_RIGHT,
 		w - pad * 2.0, note_size if brief else title_size, Color.WHITE)
 	# Points taken (solid) · this turn's gain (pulsing) · still missing.
 	var bar := Rect2(box.position.x + pad, y + (3.0 if brief else 5.0) * k, w - pad * 2.0, bar_h)
-	draw_rect(bar, Color(0.08, 0.1, 0.12, 0.95))
+	_cards.draw_rect(bar, Color(0.08, 0.1, 0.12, 0.95))
 	var done_w: float = bar.size.x * float(info["percent"]) / 100.0
 	var after_w: float = bar.size.x * float(info["after"]) / 100.0
-	draw_rect(Rect2(bar.position, Vector2(done_w, bar_h)), tint)
+	_cards.draw_rect(Rect2(bar.position, Vector2(done_w, bar_h)), tint)
 	if after_w > done_w:
 		var pulse: float = 0.35 + 0.3 * (0.5 + 0.5 * sin(float(Time.get_ticks_msec()) * 0.006))
-		draw_rect(Rect2(bar.position + Vector2(done_w, 0), Vector2(after_w - done_w, bar_h)), Color(tint, pulse))
+		_cards.draw_rect(Rect2(bar.position + Vector2(done_w, 0), Vector2(after_w - done_w, bar_h)), Color(tint, pulse))
 	# One tick per full-health turn (every CAPTURE_STRENGTH points).
 	var ticks: int = Economy.CAPTURE_POINTS / Economy.CAPTURE_STRENGTH
 	for i in range(1, ticks):
 		var x: float = bar.position.x + bar.size.x * float(i) / float(ticks)
-		draw_line(Vector2(x, bar.position.y), Vector2(x, bar.end.y), BACK, maxf(1.0, 1.5 * k))
-	draw_rect(bar, tint, false, maxf(1.0, k))
+		_cards.draw_line(Vector2(x, bar.position.y), Vector2(x, bar.end.y), BACK, maxf(1.0, 1.5 * k))
+	_cards.draw_rect(bar, tint, false, maxf(1.0, k))
 	if not brief:
-		draw_string(font, Vector2(box.position.x + pad, bar.end.y + 5.0 * k + note_size * 0.85), info["left"],
+		_cards.draw_string(font, Vector2(box.position.x + pad, bar.end.y + 5.0 * k + note_size * 0.85), info["left"],
 			HORIZONTAL_ALIGNMENT_LEFT, -1, note_size, Color.WHITE)

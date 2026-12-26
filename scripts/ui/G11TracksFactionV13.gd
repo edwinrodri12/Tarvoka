@@ -221,7 +221,7 @@ static func apply(model: Node3D, paint: Color) -> bool:
 static func update_tracks(model: Node3D, progress: float) -> bool:
     if model == null or not bool(model.get_meta(FLAG,false)):
         return false
-    var root := model.find_child(ROOT,true,false) as Node3D
+    var root := _FINISH.part(model,ROOT) as Node3D
     if root == null:
         return false
     var radians: float = progress*_FINISH.LINK_TRAVEL/PITCH_RADIUS
@@ -229,7 +229,7 @@ static func update_tracks(model: Node3D, progress: float) -> bool:
     for side in [-1,1]:
         for role in ["TensorDelantero","PinionTrasero"]:
             var name: String = "G11V5_%s_%d" % [role,side]
-            var gear := root.find_child(name,true,false) as Node3D
+            var gear := _FINISH.part(root,name) as Node3D
             if gear == null:
                 return false
             gear.rotation_degrees.x = angle

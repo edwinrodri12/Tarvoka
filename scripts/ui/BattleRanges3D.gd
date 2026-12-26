@@ -67,10 +67,10 @@ static func paint(parent: Node3D, wanted: Array[Vector2i],
     var colors := PackedColorArray()
     for cell: Vector2i in wanted:
         vertices.append_array(tile_surface(cells,cell,relief.get(cell,{})))
-        var from: int = colors.size()
-        colors.resize(vertices.size())
-        for i in range(from,colors.size()):
-            colors[i] = strong if buildings.has(cell) else tint
+        var tile := PackedColorArray()
+        tile.resize(vertices.size()-colors.size())
+        tile.fill(strong if buildings.has(cell) else tint)
+        colors.append_array(tile)
     var arrays: Array = []
     arrays.resize(Mesh.ARRAY_MAX)
     arrays[Mesh.ARRAY_VERTEX] = vertices
@@ -100,15 +100,21 @@ static func tile_surface(cells: Dictionary, cell: Vector2i, relief: Dictionary =
     var at: Vector3 = Terrain.world_at(cell)
     var half: float = Terrain.CELL*0.49
     var result := PackedVector3Array()
+    var top: float = Terrain._cell_height(cells.get(cell,{}))
+    var corners: PackedFloat32Array = Terrain._corners(cells,cell)
     if relief.is_empty():
         # The same four triangles as the rendered ground, avoiding the false
         # flat-plane highlights that clip into road cutouts.
-        var center: Vector3 = at+Vector3.UP*(Terrain.height_at(cells,cell)+ROAD_CLEARANCE)
-        var ring: Array[Vector3] = []
-        for side: Vector2 in [Vector2(-half,-half),Vector2(half,-half),Vector2(half,half),Vector2(-half,half)]:
-            ring.append(at+Vector3(side.x,Terrain.height_at(cells,cell,side.x,side.y)+ROAD_CLEARANCE,side.y))
+        var level: bool = str(cells.get(cell,{}).get("kind","unknown")) in ["water","unknown"]
+        var center: Vector3 = at+Vector3.UP*(top+ROAD_CLEARANCE)
+        var ring := PackedVector3Array()
         for i in range(4):
-            result.append_array([ring[i],center,ring[(i+1)%4]])
+            ring.append(center+Vector3(half if i in [1,2] else -half,
+                0.0 if level else (corners[i]-top)*0.98,half if i >= 2 else -half))
+        for i in range(4):
+            result.append(ring[i])
+            result.append(center)
+            result.append(ring[(i+1)%4])
         return result
     var steps: int = relief["steps"]
     var side_points: int = steps+1
@@ -119,8 +125,6 @@ static func tile_surface(cells: Dictionary, cell: Vector2i, relief: Dictionary =
     for points: PackedVector3Array in relief["points"]:
         for point: Vector3 in points:
             heights[roundi((point.z-at.z+Terrain.CELL*0.5)*scale)*side_points+roundi((point.x-at.x+Terrain.CELL*0.5)*scale)] = point.y
-    var top: float = Terrain._cell_height(cells.get(cell,{}))
-    var corners: PackedFloat32Array = Terrain._corners(cells,cell)
     var grid := PackedVector3Array()
     grid.resize(heights.size())
     for row in range(side_points):

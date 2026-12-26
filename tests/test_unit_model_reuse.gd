@@ -6,10 +6,13 @@ extends SceneTree
 # node by node (transforms, visibility, geometry, materials, instances), to
 # the same state built from scratch: idle, after real moves and attacks, after
 # damage, across viewers and qualities; and that hidden units never survive.
+# The buildings and the relays are carried over in the same way.
 const Hints = preload("res://scripts/core/TacticalHints.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
+const Finished = preload("res://scripts/ui/FinishedBuilding3D.gd")
+const Relays = preload("res://scripts/core/RelayControl.gd")
 
 var failures := 0
 var checks := 0
@@ -52,7 +55,7 @@ func _print_of(n: Node, path: String, out: PackedStringArray) -> void:
 		var t: Transform3D = n.transform
 		line += " %s %s %s %s v%s" % [_q(t.origin), _q(t.basis.x), _q(t.basis.y), _q(t.basis.z), n.visible]
 	if n is GeometryInstance3D:
-		line += " o:%s s%d t%.2f" % [_material(n.material_override), n.cast_shadow, n.transparency]
+		line += " o:%s +%s s%d t%.2f" % [_material(n.material_override), _material(n.material_overlay), n.cast_shadow, n.transparency]
 	if n is MeshInstance3D:
 		line += " m:" + _mesh(n.mesh)
 		for i in n.get_surface_override_material_count():
@@ -75,6 +78,13 @@ func _units(scene: Node3D) -> Dictionary:
 	var out := {}
 	for c in scene.get_children():
 		if str(c.name).begins_with("Unidad3D_"):
+			out[str(c.name)] = c
+	return out
+
+func _sites(scene: Node3D) -> Dictionary:
+	var out := {}
+	for c in scene.get_children():
+		if str(c.name).begins_with("Instalacion3D_"):
 			out[str(c.name)] = c
 	return out
 
@@ -113,7 +123,34 @@ func _same_as_fresh(label: String) -> void:
 	var sb: Dictionary = fresh.get_meta("render_stats")["units"]
 	for key in ["visible", "detailed", "native_models", "apc_lod", "g11_lod", "g13_visible", "g13_lod8", "g13_lod13", "family_compatibility_models", "hidden_enemies", "fallback_markers"]:
 		_check(sa[key] == sb[key], "%s: counter %s %s instead of %s" % [label, key, sa[key], sb[key]])
+	var stands := _sites(view._scene)
+	var built := _sites(fresh)
+	_check(stands.keys() == built.keys(), label + ": the same buildings, in their order")
+	for id in built:
+		if not stands.has(id):
+			continue
+		var diff := _difference(stands[id], built[id])
+		_check(diff.is_empty(), "%s: %s differs: %s" % [label, id, diff])
+		_check(stands[id].get_meta_list().size() == built[id].get_meta_list().size(), "%s: %s has other marks" % [label, id])
+		for key in built[id].get_meta_list():
+			_check(stands[id].get_meta(key, null) == built[id].get_meta(key), "%s: %s meta %s" % [label, id, key])
+	_check(view._scene.get_meta(Finished.CELLS, {}) == fresh.get_meta(Finished.CELLS, {}), label + ": the tiles with a building")
 	fresh.free()
+
+# The buildings that a rebuild had to make again.
+func _made_again(label: String) -> Array:
+	var before := _sites(view._scene)
+	view._refresh_from_board()
+	_same_as_fresh(label)
+	var made := []
+	var after := _sites(view._scene)
+	for id in after:
+		if not (is_instance_valid(before.get(id)) and before[id] == after[id]):
+			made.append(id)
+	return made
+
+func _name_of(site: Dictionary) -> String:
+	return "Instalacion3D_%s_%d_%d" % [site["kind"], site["pos"].x, site["pos"].y]
 
 func _reused() -> int:
 	return int(view._scene.get_meta("render_stats")["units"]["reused_models"])
@@ -170,6 +207,7 @@ func _run() -> void:
 	var before := _units(view._scene)
 	view._refresh_from_board()
 	var after := _units(view._scene)
+	_check(_sites(view._scene).size() >= 6, "the buildings of the base are in the scene")
 	var kept := 0
 	for id in after:
 		if before.has(id) and is_instance_valid(before[id]) and before[id] == after[id]:
@@ -250,15 +288,60 @@ func _run() -> void:
 	_check(_reused() == 0, "nor back")
 	_same_as_fresh("back to the first player")
 
-	# 5. Quality change: everything is built for the new profile.
-	view._prefer_high_quality = false
+	# 5. The buildings stay as long as they look the same.
+	_check(_made_again("buildings, nothing new").is_empty(), "no building is made again for nothing")
+	board.state["fog_enabled"] = false
+	_check(not _made_again("buildings, all in sight").is_empty(), "those that come out of the fog change")
+	_check(_made_again("buildings, still in sight").is_empty(), "and only once")
+	var sites: Array = board.state["economy"]["sites"]
+	for kind in ["city", "factory", "armor_plant", "airbase", "drone_center"]:
+		var place: int = sites.find(sites.filter(func(one): return one["kind"] == kind)[0])
+		var site: Dictionary = sites[place]
+		var was: int = site["owner"]
+		site["owner"] = 1 if was != 1 else 0
+		_check(_made_again(kind + " taken") == [_name_of(site)], kind + ": only the one that changes hands")
+		site["owner"] = was
+		_check(_made_again(kind + " taken back") == [_name_of(site)], kind + ": and back")
+	var town: Dictionary = sites.filter(func(one): return one["kind"] == "factory")[0]
+	town["visual_level"] = 3
+	_check(_made_again("another level") == [_name_of(town)], "only the one that goes up a level")
+	town["visual_damage_stage"] = 2
+	_check(_name_of(town) in _made_again("damaged"), "a damaged one")
+	_check(_made_again("still damaged") == [_name_of(town)], "is a stand-in, which nobody keeps")
+	town["visual_damage_stage"] = 0
+	town.erase("visual_level")
+	_check(_made_again("repaired") == [_name_of(town)], "repaired")
+	# Relays also change with whoever stands on them.
+	board.state["control"] = Relays.create(board.state["terrain"])
+	var nodes: Array = board.state["control"].get("nodes", [])
+	_check(nodes.size() >= 2, "there are relays")
+	_check(_made_again("relays").size() == nodes.size(), "the relays are new")
+	_check(_made_again("relays, nothing new").is_empty(), "the relays stay")
+	nodes[0]["owner"] = 0
+	_check(_made_again("a relay taken") == ["Instalacion3D_relay_%d_%d" % [nodes[0]["pos"].x, nodes[0]["pos"].y]], "only the relay that changes hands")
+	var guard: Dictionary = _unit(ids["line"])
+	var home: Vector2i = guard["pos"]
+	guard["pos"] = nodes[1]["pos"]
+	var under: String = "Instalacion3D_relay_%d_%d" % [nodes[1]["pos"].x, nodes[1]["pos"].y]
+	_check(_made_again("somebody on a relay") == [under] and _sites(view._scene)[under].get_meta("relay_occupied_public"), "the relay makes room")
+	guard["pos"] = home
+	_check(_made_again("nobody on a relay") == [under] and not _sites(view._scene)[under].get_meta("relay_occupied_public"), "and is itself again")
+	# Out of sight: as dark as its ground, and dark it stays.
+	board.state["fog_enabled"] = true
+	_check(not _made_again("back into the fog").is_empty(), "those out of sight change")
+	_check(_made_again("still in the fog").is_empty(), "and only once, also in the dark")
+	board.state.erase("control")
 	view._refresh_from_board()
+
+	# 6. Quality change: everything is built for the new profile.
+	view._prefer_high_quality = false
+	_check(_made_again("another quality").size() == _sites(view._scene).size(), "quality change rebuilds the buildings")
 	_check(_reused() == 0, "quality change rebuilds")
 	view._refresh_from_board()
 	_check(_reused() > 0, "standard quality also carries models")
 	_same_as_fresh("standard quality")
 
-	# 6. No leak: nodes freed when the view closes.
+	# 7. No leak: nodes freed when the view closes.
 	for i in 3:
 		view._refresh_from_board()
 		await process_frame

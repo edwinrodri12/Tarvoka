@@ -4,6 +4,7 @@ class_name TarvokaG11SequentialSalvoV8
 # V8 visual salvo for the G11 studio hero: 12 genuinely separate rockets
 # exit 12 real hollow V4 tubes, each with its own flame, muzzle pressure ring,
 # smoke and trailing exhaust. Independent of game ammo/combat rules.
+const FinishV2 = preload("res://scripts/ui/G11FinishV2.gd")
 const FLAG := "tarvoka_g11_salvo_v8"
 const ELEVATION := "G11_ElevacionLanzador"
 const ROCKET_COUNT := 12
@@ -193,16 +194,13 @@ static func apply(model: Node3D) -> bool:
 static func reset(model: Node3D) -> bool:
     if model == null or not bool(model.get_meta(FLAG,false)):
         return false
-    var launcher := model.find_child(ELEVATION,true,false) as Node3D
+    var launcher := FinishV2.part(model,ELEVATION) as Node3D
     if launcher == null:
         return false
     for id in range(ROCKET_COUNT):
-        var rocket := launcher.find_child(
-            ROCKET_PREFIX+"%02d" % id,true,false) as Node3D
-        var flash := launcher.find_child(
-            MUZZLE_PREFIX+"%02d" % id,true,false) as Node3D
-        var smoke := launcher.find_child(
-            SMOKE_PREFIX+"%02d" % id,true,false) as Node3D
+        var rocket := FinishV2.part(launcher,ROCKET_PREFIX+"%02d" % id) as Node3D
+        var flash := FinishV2.part(launcher,MUZZLE_PREFIX+"%02d" % id) as Node3D
+        var smoke := FinishV2.part(launcher,SMOKE_PREFIX+"%02d" % id) as Node3D
         if rocket == null or flash == null or smoke == null:
             return false
         rocket.visible = false
@@ -227,19 +225,16 @@ static func launched_count(progress: float) -> int:
 static func pose(model: Node3D, progress: float) -> bool:
     if model == null or not bool(model.get_meta(FLAG,false)):
         return false
-    var launcher := model.find_child(ELEVATION,true,false) as Node3D
+    var launcher := FinishV2.part(model,ELEVATION) as Node3D
     if launcher == null:
         return false
     var t: float = clampf(progress,0.0,1.0)
     var active: int = 0
     for sequence in range(ROCKET_COUNT):
         var id: int = int(SLOT_ORDER[sequence])
-        var rocket := launcher.find_child(
-            ROCKET_PREFIX+"%02d" % id,true,false) as Node3D
-        var flash := launcher.find_child(
-            MUZZLE_PREFIX+"%02d" % id,true,false) as Node3D
-        var smoke := launcher.find_child(
-            SMOKE_PREFIX+"%02d" % id,true,false) as Node3D
+        var rocket := FinishV2.part(launcher,ROCKET_PREFIX+"%02d" % id) as Node3D
+        var flash := FinishV2.part(launcher,MUZZLE_PREFIX+"%02d" % id) as Node3D
+        var smoke := FinishV2.part(launcher,SMOKE_PREFIX+"%02d" % id) as Node3D
         if rocket == null or flash == null or smoke == null:
             return false
         var elapsed: float = t-(FIRST_SHOT+float(sequence)*SHOT_INTERVAL)
@@ -251,8 +246,7 @@ static func pose(model: Node3D, progress: float) -> bool:
             var flight: float = elapsed/ROCKET_VISIBLE_FOR
             rocket.position.z = ROCKET_START_Z-ROCKET_TRAVEL*(flight*flight)
             rocket.scale = Vector3.ONE*(1.0-0.12*flight)
-            var jet := rocket.find_child(
-                "G11V8_ChorroMotor_%02d" % id,true,false) as Node3D
+            var jet := FinishV2.part(rocket,"G11V8_ChorroMotor_%02d" % id) as Node3D
             if jet != null:
                 jet.scale = Vector3(1,1,0.72+0.35*sin(flight*TAU*3.0))
         if flash.visible:

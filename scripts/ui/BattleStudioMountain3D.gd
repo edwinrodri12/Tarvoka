@@ -4,6 +4,7 @@ extends RefCounted
 # rock of each biome is painted by mountain_rock.gdshader. Only public visible
 # tiles are supplied; no simulation heights or saves change.
 const Sampler = preload("res://scripts/ui/TerrainSurfaceSampler3D.gd")
+const Grain = preload("res://scripts/ui/TerrainSurfaceFinish3D.gd")
 const Sight = preload("res://scripts/ui/BattleSight3D.gd")
 const Directions := [Vector2i.RIGHT,Vector2i.LEFT,Vector2i.UP,Vector2i.DOWN]
 const MAX_BATTLE_MESHES := 2
@@ -113,7 +114,7 @@ static var _shaders: Dictionary = {}
 # much of that is snow, which does not hold on to a cliff.
 static var _sky := Color(0,0,0,0)
 static var _snowfall := 0.0
-static var _stone: ImageTexture
+static var _stone: Texture2D
 
 # The layer of BattleWeather3D lies on the ground, under the rock.
 static func set_weather(layer: Color, snowfall: float) -> void:
@@ -129,9 +130,11 @@ static func _expose(material: ShaderMaterial) -> void:
     material.set_shader_parameter("snowfall",_snowfall)
 
 # Shared with the leaves of the woods.
-static func stone() -> ImageTexture:
+static func stone() -> Texture2D:
     if _stone == null:
-        _bake_stone()
+        _stone = Grain.ready_made("stone")
+        if _stone == null:
+            _stone = ImageTexture.create_from_image(stone_picture())
     return _stone
 
 static func _shader(dissolving: bool, fog: bool) -> Shader:
@@ -167,11 +170,12 @@ static func _material(biome: String, dissolving: bool, fog: bool = false) -> Sha
     _materials[key] = material
     return material
 
-# Broken stone, the same on every phone: made once by the engine, no files.
+# Broken stone. The battle takes the one that tools/bake_ground_pictures.gd
+# kept: the same on every phone, and at once.
 # Red and green lean the light, blue is the height: 0 inside a crack.
 const STONE_SIDE := 256
 
-static func _bake_stone() -> void:
+static func stone_picture() -> Image:
     var noise := FastNoiseLite.new()
     noise.seed = 24701
     noise.noise_type = FastNoiseLite.TYPE_CELLULAR
@@ -191,7 +195,7 @@ static func _bake_stone() -> void:
         packed[i*4+2] = heights[i]
     broken = Image.create_from_data(STONE_SIDE,STONE_SIDE,false,Image.FORMAT_RGBA8,packed)
     broken.generate_mipmaps()
-    _stone = ImageTexture.create_from_image(broken)
+    return broken
 
 # Edwin (S23 Ultra, 23-dic): mountains showed a pale square frame. Their height
 # stopped at the tile border and flat strips of one fixed colour hid the cut.

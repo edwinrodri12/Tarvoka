@@ -1206,7 +1206,24 @@ static func _cell_height(tile: Dictionary) -> float:
 
 const EDGE_HEIGHT := 0.19 # That of the plain.
 
+# The corners of the last board that was built, each one worked out once: the
+# ground, every coloured tile and every step of a walk ask for them. Nobody
+# changes the kind of a tile once its board has begun to be built.
+static var _surveyed: Dictionary = {}
+static var _corner_heights: Dictionary = {}
+
+static func _survey(cells: Dictionary) -> void:
+    _surveyed = cells
+    _corner_heights = {}
+
 static func _vertex_height(cells: Dictionary, at: Vector2i) -> float:
+    if not is_same(cells,_surveyed):
+        return _corner_height(cells,at)
+    if not _corner_heights.has(at):
+        _corner_heights[at] = _corner_height(cells,at)
+    return _corner_heights[at]
+
+static func _corner_height(cells: Dictionary, at: Vector2i) -> float:
     var total := 0.0
     var count := 0
     var unseen := 0
@@ -1927,19 +1944,31 @@ static func _remember_ground(key: Array, what: String, value: Variant) -> void:
         _ground_cache[key] = {}
     _ground_cache[key][what] = value
 
+# `tints`: the colours of the corners that the sectors of the ground have just
+# worked out for this same scene.
 static func _make_mountain_ridges(parent: Node3D,cells: Dictionary,
-        biome: String,high_quality: bool,ground: Array = []) -> int:
+        biome: String,high_quality: bool,ground: Array = [],tints_of: Dictionary = {}) -> int:
     if ground.is_empty():
         ground = _ground_key(cells,biome,high_quality,parent.has_meta(Sight.FOG))
     var known: Dictionary = _ground_cache.get(ground,{})
     if known.has("ridges") and (known["ridges"][1] == 0 or StudioMountains.reuse(parent,known["ridges"][0],cells)):
         return known["ridges"][1]
+    # What a massif depends on: its own tiles, those that it touches and those
+    # beside them. The rest of the board has no say in it.
+    var near: Dictionary = {}
+    for cell: Vector2i in cells:
+        var public: Dictionary = cells[cell]
+        if str(public.get("kind",""))=="mountain" and Sight.explored(public):
+            for z in range(-2,3):
+                for x in range(-2,3):
+                    near[cell+Vector2i(x,z)] = true
     var visual_tiles: Dictionary = {}
     # Each public grid vertex may border four tiles in the same ridge mesh.
     var corner_heights := {}
-    var corner_tints := {}
     var offsets := [Vector2i.ZERO,Vector2i.RIGHT,Vector2i.ONE,Vector2i.DOWN]
     for cell: Vector2i in cells:
+        if not near.has(cell):
+            continue
         var public: Dictionary = cells[cell]
         if not Sight.explored(public):
             continue
@@ -1953,7 +1982,7 @@ static func _make_mountain_ridges(parent: Node3D,cells: Dictionary,
             if not corner_heights.has(vertex):
                 corner_heights[vertex] = _vertex_height(cells,vertex)
             corners.append(corner_heights[vertex])
-            tints.append(_cached_corner_tint(cells,vertex,corner_tints,biome))
+            tints.append(_cached_corner_tint(cells,vertex,tints_of,biome))
         visual_tiles[cell] = {"x":cell.x,"z":cell.y,"center":world_at(cell),
             "top":_cell_height(public),"corners":corners,"half":CELL*0.5,
             "kind":kind,"tints":tints}
@@ -2097,15 +2126,57 @@ static func build_relay_visual(color:Color,high_quality:bool=false,shared_mesh:A
     return relay
 
 # The approved final building instead of its stand-in, in every quality.
-static func _finish_site(scene: Node3D, cell: Vector2i, site: Node3D, kind: String) -> bool:
-    var done: bool = FinishedBuilding.lift(site) if kind == "drone_center" else FinishedBuilding.dress(site,kind,int(site.get_meta("visual_tier",site.get_meta("visual_level",1))),
+static func _finish_site(site: Node3D, kind: String) -> bool:
+    return FinishedBuilding.lift(site) if kind == "drone_center" else FinishedBuilding.dress(site,kind,int(site.get_meta("visual_tier",site.get_meta("visual_level",1))),
         int(site.get_meta("visual_faction",-1)),
         int(site.get_meta("visual_damage_stage",site.get_meta("visual_damage",0))))
-    if done:
-        var finished: Dictionary = scene.get_meta(FinishedBuilding.CELLS,{})
-        finished[cell] = true
-        scene.set_meta(FinishedBuilding.CELLS,finished)
-    return done
+
+# What stands on an explored site: its approved building or, damaged, a
+# stand-in. Null if there is no art for that kind. No new site and no change of
+# prices, production or capture: only public geometry.
+static func _site_model(state: Dictionary, site: Dictionary, seat: int, visible: bool, high_quality: bool) -> Node3D:
+    var kind: String = site["kind"]
+    var model: Node3D = null
+    match kind:
+        "city":
+            # The same TWO command-city landmarks as the approved 2D HQ:
+            # native tactical 3D architecture, still a capturable income city.
+            # Never use the hidden real owner or upgrades through fog.
+            model = Headquarters3D.build_site(state,site,seat,visible,true)
+            if model != null:
+                _finish_site(model,"headquarters")
+                return model
+            # Real civil V4 district, identical to the shared Art Studio.
+            # An explored-but-not-visible city must not reveal its new owner.
+            model = CivilianCity.build_site(state,site,seat,0 if high_quality else 2,true)
+            if model != null:
+                _finish_site(model,"city")
+        "factory":
+            model = InfantryBarracks.build_site(state,site,seat,true)
+            if model != null:
+                _finish_site(model,"barracks")
+        "armor_plant","artillery_depot":
+            # Existing armor and artillery producers share the approved workshop
+            # art, not production rules. Keep their original game/save identity.
+            model = ArmoredWorkshop.build_site(state,site,seat)
+            if model != null:
+                _finish_site(model,"workshop")
+        "airbase":
+            model = Airbase3D.build_site(state,site,seat)
+            if model != null and not _finish_site(model,"airbase") and high_quality:
+                Airbase3D.set_runtime_detail(model,Airbase3D.PROFILE_CLOSE)
+        "shipyard":
+            # The NAVAL BASE, on navigable water.
+            model = NavalBase3D.build_site(state,site,seat)
+            if model != null and not _finish_site(model,"naval_base") and high_quality:
+                NavalBase3D.set_runtime_detail(model,NavalBase3D.PROFILE_CLOSE)
+        "drone_center":
+            model = DroneCenter3D.build_site(state,site,seat)
+            if model != null:
+                if high_quality or FinishedBuilding.enabled:
+                    DroneCenter3D.set_runtime_detail(model,DroneCenter3D.CLOSE)
+                _finish_site(model,"drone_center")
+    return model
 
 static func _paving(cells: Dictionary,cell: Vector2i) -> float:
     return ROAD_LIFT if str(cells.get(cell,{}).get("kind","")) == "road" else 0.0
@@ -2114,7 +2185,7 @@ static func _site_floor(cells: Dictionary,cell: Vector2i) -> Vector3:
     return world_at(cell)+Vector3.UP*(height_at(cells,cell)+0.07+_paving(cells,cell))
 
 static func _make_sites(parent: Node3D,state: Dictionary,
-        cells: Dictionary, high_quality: bool = false) -> int:
+        cells: Dictionary, high_quality: bool = false, transfer: UnitTransfer = null) -> int:
     var sites: Array = []
     var economy: Dictionary = state.get("economy",{})
     for site in economy.get("sites",[]):
@@ -2146,16 +2217,13 @@ static func _make_sites(parent: Node3D,state: Dictionary,
     # At most one generated relay mesh per board/detail profile. Its
     # surface overrides and transforms remain independent for every site.
     var relay_mesh:ArrayMesh=null
+    var finished: Dictionary = {}
     var drawn: int = 0
     # R1 instrumentation: CPU microseconds per public site kind.
     var site_us: Dictionary = {}
-    var timed_kind: String = ""
-    var timed_since: int = 0
     for site in sites:
-        if not timed_kind.is_empty():
-            site_us[timed_kind] = int(site_us.get(timed_kind,0))+Time.get_ticks_usec()-timed_since
-        timed_kind = str(site["kind"])
-        timed_since = Time.get_ticks_usec()
+        var since: int = Time.get_ticks_usec()
+        var kind: String = site["kind"]
         var cell: Vector2i = site["pos"]
         if not cells.has(cell):
             continue
@@ -2172,163 +2240,59 @@ static func _make_sites(parent: Node3D,state: Dictionary,
         if not visible:
             site["visual_damage_stage"]=0
             site.erase("visual_level")
-        # Real civil V4 district, identical to the shared Art Studio.
-        # CELL_MODEL_SCALE confines all geometry to one 2.4 m board tile.
-        # An explored-but-not-visible city must not reveal its new owner.
-        if str(site["kind"])=="city":
-            # The same TWO command-city landmarks as the approved 2D HQ:
-            # native tactical 3D architecture, still a capturable income city.
-            # Never use the hidden real owner or upgrades through fog.
-            var command_hq:Node3D=Headquarters3D.build_site(
-                state,site,seat,visible)
-            if command_hq!=null:
-                _finish_site(parent,cell,command_hq,"headquarters")
-                command_hq.name="Instalacion3D_city_%d_%d" % [cell.x,cell.y]
-                command_hq.position=_site_floor(cells,cell)
-                command_hq.set_meta("owner_public",owner)
-                command_hq.set_meta("kind","city")
-                command_hq.set_meta("battle_cell",cell)
-                parent.add_child(command_hq)
-                drawn+=1
-                continue
-            var city: Node3D=CivilianCity.build_site(state,site,seat,0 if high_quality else 2)
-            if city!=null:
-                _finish_site(parent,cell,city,"city")
-                city.name="Instalacion3D_city_%d_%d" % [cell.x,cell.y]
-                city.position=_site_floor(cells,cell)
-                city.set_meta("owner_public",owner)
-                city.set_meta("kind","city")
-                city.set_meta("battle_cell",cell)
-                parent.add_child(city)
-                drawn+=1
-                continue
-        # The approved Infantry Barracks V11 replaces the generic cube
-        # for the pre-existing factory site in actual playable 3D battles.
-        # FOW still hides unexplored cells and unknown ownership.
-        if str(site["kind"])=="factory":
-            var barracks: Node3D=InfantryBarracks.build_site(state,site,seat)
-            if barracks!=null:
-                _finish_site(parent,cell,barracks,"barracks")
-                barracks.name="Instalacion3D_factory_%d_%d" % [cell.x,cell.y]
-                barracks.position=_site_floor(cells,cell)
-                barracks.set_meta("owner_public",owner)
-                barracks.set_meta("kind","factory")
-                barracks.set_meta("battle_cell",cell)
-                parent.add_child(barracks)
-                drawn+=1
-                continue
-        # Existing armor and artillery producers share the approved workshop
-        # art, not production rules. Keep their original game/save identity.
-        if ArmoredWorkshop.supports_site_kind(str(site["kind"])):
-            var workshop:Node3D=ArmoredWorkshop.build_site(
-                state,site,seat)
-            if workshop!=null:
-                _finish_site(parent,cell,workshop,"workshop")
-                workshop.name="Instalacion3D_%s_%d_%d" % [
-                    str(site["kind"]),cell.x,cell.y]
-                workshop.position=_site_floor(cells,cell)
-                workshop.set_meta("owner_public",owner)
-                workshop.set_meta("kind",str(site["kind"]))
-                workshop.set_meta("battle_cell",cell)
-                parent.add_child(workshop)
-                drawn+=1
-                continue
-        # The existing airbase already produces aircraft. Render its
-        # approved V4 single-mesh tactical building in that SAME tile.
-        # Do not insert new sites or touch prices / production / capture.
-        if str(site["kind"])=="airbase":
-            var airfield:Node3D=Airbase3D.build_site(state,site,seat)
-            if airfield!=null:
-                if not _finish_site(parent,cell,airfield,"airbase") and high_quality:
-                    Airbase3D.set_runtime_detail(airfield,Airbase3D.PROFILE_CLOSE)
-                airfield.name="Instalacion3D_airbase_%d_%d" % [
-                    cell.x,cell.y]
-                airfield.position=_site_floor(cells,cell)
-                airfield.set_meta("owner_public",owner)
-                airfield.set_meta("kind","airbase")
-                airfield.set_meta("battle_cell",cell)
-                parent.add_child(airfield)
-                drawn+=1
-                continue
-        # Existing modern shipyard site is the NAVAL BASE on navigable water.
-        # One sculpted native 3D visual replaces its generic gameplay cube.
-        # No extra shipyard building or production rules are introduced.
-        if str(site["kind"])=="shipyard":
-            var port:Node3D=NavalBase3D.build_site(state,site,seat)
-            if port!=null:
-                if not _finish_site(parent,cell,port,"naval_base") and high_quality:
-                    NavalBase3D.set_runtime_detail(port,NavalBase3D.PROFILE_CLOSE)
-                port.name="Instalacion3D_shipyard_%d_%d" % [
-                    cell.x,cell.y]
-                port.position=_site_floor(cells,cell)
-                port.set_meta("owner_public",owner)
-                port.set_meta("kind","shipyard")
-                port.set_meta("battle_cell",cell)
-                parent.add_child(port)
-                drawn+=1
-                continue
-        # Existing drone producer uses its real tactical 3D building.
-        # No new site or drone production change; only public geometry.
-        if str(site["kind"])=="drone_center":
-            var drone_site:Node3D=DroneCenter3D.build_site(state,site,seat)
-            if drone_site!=null:
-                if high_quality or FinishedBuilding.enabled:
-                    DroneCenter3D.set_runtime_detail(drone_site,DroneCenter3D.CLOSE)
-                _finish_site(parent,cell,drone_site,"drone_center")
-                drone_site.name="Instalacion3D_drone_center_%d_%d" % [
-                    cell.x,cell.y]
-                drone_site.position=_site_floor(cells,cell)
-                drone_site.set_meta("owner_public",owner)
-                drone_site.set_meta("kind","drone_center")
-                drone_site.set_meta("battle_cell",cell)
-                parent.add_child(drone_site)
-                drawn+=1
-                continue
-        if str(site["kind"])=="relay":
-            var color_public:Color=FactionIdentity.color_for(state,owner) if owner in [0,1] else Color("#A9ADA5")
-            if relay_mesh==null:
-                relay_mesh=_build_relay_mesh(high_quality)
-            var relay:MeshInstance3D=build_relay_visual(color_public,high_quality,relay_mesh)
-            var occupied:bool=visible and occupied_public.has(cell)
-            var offset:float=-CELL*0.31 if occupied else 0.0
-            relay.scale=Vector3.ONE*(0.72 if occupied else 1.0)
-            relay.name="Instalacion3D_relay_%d_%d"%[cell.x,cell.y]
-            relay.position=world_at(cell)+Vector3(0,height_at(cells,cell,0.0,offset)+0.045+_paving(cells,cell),offset)
-            relay.set_meta("owner_public",owner)
-            relay.set_meta("kind","relay")
-            relay.set_meta("battle_cell",cell)
-            relay.set_meta("relay_occupied_public",occupied)
-            relay.set_meta("tarvoka_missing_site_model",false)
-            parent.add_child(relay)
-            drawn+=1
-            continue
-        var color: Color = Color("#a9ada5")
-        if owner == 0:
-            color = Color("#6099db")
-        elif owner == 1:
-            color = Color("#dc6c65")
-        # Unknown producer fallback only. Every relay above uses native art.
-        var mesh:=BoxMesh.new()
-        mesh.size=Vector3(1.15,0.72,0.90)
-        var material := StandardMaterial3D.new()
-        material.albedo_color = color
-        mesh.material = material
-        var marker := MeshInstance3D.new()
-        marker.name = "Instalacion3D_%s_%d_%d" % [
-            str(site["kind"]),cell.x,cell.y]
-        marker.mesh = mesh
-        var lift: float = 0.37
-        marker.position = world_at(cell)+Vector3(0,height_at(cells,cell)+lift,0)
-        marker.set_meta("owner_public",owner)
-        marker.set_meta("kind",site["kind"])
-        marker.set_meta("battle_cell",cell)
-        marker.set_meta("tarvoka_missing_site_model",true)
-        parent.add_child(marker)
-        drawn += 1
-    if not timed_kind.is_empty():
-        site_us[timed_kind] = int(site_us.get(timed_kind,0))+Time.get_ticks_usec()-timed_since
+        var occupied: bool = kind=="relay" and visible and occupied_public.has(cell)
+        # The one that stood there, if it still looks the same.
+        var look: Array = [kind,owner,seat,FactionIdentity.key_for(state,seat),visible,
+            site.get("visual_level"),site.get("visual_damage_stage"),occupied,high_quality,FinishedBuilding.enabled]
+        var model: Node3D = transfer.building(cell,look) if transfer != null else null
+        var missing: bool = false
+        if model == null:
+            if kind=="relay":
+                if relay_mesh==null:
+                    relay_mesh=_build_relay_mesh(high_quality)
+                model=build_relay_visual(FactionIdentity.color_for(state,owner) if owner in [0,1] else Color("#A9ADA5"),high_quality,relay_mesh)
+                model.scale=Vector3.ONE*(0.72 if occupied else 1.0)
+                model.set_meta("relay_occupied_public",occupied)
+            else:
+                model=_site_model(state,site,seat,visible,high_quality)
+                missing=model==null
+                if missing:
+                    model=_missing_site(owner)
+            model.name="Instalacion3D_%s_%d_%d" % [kind,cell.x,cell.y]
+            model.set_meta("owner_public",owner)
+            model.set_meta("kind",kind)
+            model.set_meta("battle_cell",cell)
+            # A stand-in changes its detail with the distance: not kept.
+            if kind=="relay" or model.has_meta(FinishedBuilding.FLAG):
+                model.set_meta(UnitTransfer.LOOK,look)
+        if kind=="relay":
+            var offset: float=-CELL*0.31 if occupied else 0.0
+            model.position=world_at(cell)+Vector3(0,height_at(cells,cell,0.0,offset)+0.045+_paving(cells,cell),offset)
+        elif missing:
+            model.position=world_at(cell)+Vector3(0,height_at(cells,cell)+0.37,0)
+        else:
+            model.position=_site_floor(cells,cell)
+        if model.has_meta(FinishedBuilding.FLAG):
+            finished[cell]=true
+        parent.add_child(model)
+        drawn+=1
+        site_us[kind]=int(site_us.get(kind,0))+Time.get_ticks_usec()-since
+    if not finished.is_empty():
+        parent.set_meta(FinishedBuilding.CELLS,finished)
     last_site_build_us = site_us
     return drawn
+
+# Unknown producer fallback only. Every other site uses native art.
+static func _missing_site(owner: int) -> Node3D:
+    var mesh:=BoxMesh.new()
+    mesh.size=Vector3(1.15,0.72,0.90)
+    var material := StandardMaterial3D.new()
+    material.albedo_color = Color("#6099db") if owner == 0 else (Color("#dc6c65") if owner == 1 else Color("#a9ada5"))
+    mesh.material = material
+    var marker := MeshInstance3D.new()
+    marker.mesh = mesh
+    marker.set_meta("tarvoka_missing_site_model",true)
+    return marker
 
 # Native camp presentation: the same approved art as the unified Studio.
 # Derive an exact horizontal fit from the posed visible meshes. Empty camps
@@ -3524,6 +3488,7 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
         for site in state["economy"]["sites"]:
             if site is Dictionary and cells.has(site.get("pos")) and bool(cells[site["pos"]].get("seen",false)):
                 cells[site["pos"]]["building"] = true
+    _survey(cells)
     if use_fog:
         Sight.lay(scene,cells,dims,viewer)
     var codes: PackedByteArray = _ground_codes(cells,dims)
@@ -3550,13 +3515,13 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     phase_start = Time.get_ticks_usec()
     var ground: Array = [biome,high_quality,use_fog,dims,codes]
     counters["trees"] = _make_woods(scene,cells,biome,high_quality,ground)
-    counters["mountain_ridges"] = _make_mountain_ridges(scene,cells,biome,high_quality,ground)
+    counters["mountain_ridges"] = _make_mountain_ridges(scene,cells,biome,high_quality,ground,corner_cache)
     if use_fog:
         Sight.spread(scene,cells,dims,_vertex_height,_cell_height,scene.get_meta(StudioMountains.RELIEF,{}))
     counters["biome_detail_tiles"] = _make_new_biome_details(scene,cells,biome,high_quality,ground)
     timings["decor"] = Time.get_ticks_usec()-phase_start
     phase_start = Time.get_ticks_usec()
-    counters["sites"] = _make_sites(scene,state,cells,high_quality)
+    counters["sites"] = _make_sites(scene,state,cells,high_quality,transfer)
     counters["site_build_us"] = last_site_build_us.duplicate()
     var missing_sites := 0
     for placed in scene.get_children():

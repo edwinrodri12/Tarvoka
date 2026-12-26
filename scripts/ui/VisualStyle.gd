@@ -54,14 +54,16 @@ static func emblem_path(index: int) -> String:
         return ""
     return "res://assets/factions/%s.png" % str(FACTIONS[index]["key"])
 
+# Kept: the battle asks for them at every touch.
+static var _emblems := {}
 static func emblem_texture(index: int) -> Texture2D:
     var path: String = emblem_path(index)
     if path.is_empty():
         return null
-    # Individual master assets override the compact Android atlas if added.
-    if ResourceLoader.exists(path):
-        return ResourceLoader.load(path) as Texture2D
-    return _approved_atlas_texture(index,false)
+    if _emblems.get(index) == null:
+        # Individual master assets override the compact Android atlas if added.
+        _emblems[index] = ResourceLoader.load(path) as Texture2D if ResourceLoader.exists(path) else _approved_atlas_texture(index,false)
+    return _emblems[index]
 
 # The approved portraits, enlarged by tools/art/commander_portraits.gd.
 # The missing asset is handled explicitly; no generated stand-ins masquerade

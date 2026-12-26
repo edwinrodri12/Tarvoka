@@ -612,11 +612,33 @@ Repaso de cada pantalla, abierta con sus propios botones, en 1544 × 720 y 1280 
 - **Historia con ahorro de batería.** Las unidades ya no se leían por adelantado y la primera de cada tipo paraba la partida. Corregido en `CampaignNativeBoard3D.gd`.
 - **Pruebas.** `test_finished_units` compara cada campamento con sus piezas y lo sigue mientras se monta (10.186 comprobaciones con ventana). `test_battle_warmup` derriba uno y monta otro. `test_camp_battle_3d` pide ahora el modelo acabado, no el reducido.
 
+### Toques y órdenes sin tirones, y batallas que abren antes (26-dic, noche)
+
+Tocar una unidad, elegir destino y confirmar rehacía casi todo, aunque no hubiera cambiado. Tiempo del código en este PC, en calidad alta (el toque + el fotograma siguiente, de media):
+
+| | 16 × 12, 15 unidades | 48 × 36, 60 unidades, niebla |
+|---|---|---|
+| Tocar una unidad | 15 + 26 → 7 + 5 ms | 24 + 44 → 9 + 5 ms |
+| Elegir destino | 9 + 30 → 6 + 6 ms | 30 + 47 → 16 + 7 ms |
+| Confirmar | 40 + 36 → 26 + 9 ms | 127 + 61 → 84 + 15 ms |
+| Cada fotograma en calma | 3,4 → 1,2 ms | 4,4 → 1,7 ms |
+| Tener la batalla montada | 2,1 → 0,8 s | 3,1 → 1,1 s |
+
+- **Lo que no se ve no se dibuja.** Detrás del mapa 3D seguían refrescándose el tablero plano, su minimapa y sus paneles (`Main.gd`, `TouchBoard.covered`).
+- **Lo que no cambia se conserva.** Edificios y repetidores pasan de una escena a la siguiente (`BattleUnitTransfer3D.gd`). Las barras de vida se mueven sin volver a dibujarse (`UnitStatusOverlay3D.gd`). El campo de juego, la visión y las alturas del suelo se calculan una vez (`Rules.field`, `Visibility._sight`, `BattleTerrain3D._survey`).
+- **Suelo, roca y bruma ya dibujados.** Son 30 imágenes en `assets/ground` (1,6 MB). Antes se pintaban punto a punto al abrir. Si se cambia su dibujo hay que repetirlas con `tools/bake_ground_pictures.gd`, sin ventana; `test_ground_pictures` avisa de cuál está vieja.
+- **Edificios sin maqueta previa.** Al abrir se fabricaban la ciudad, el cuartel y la capital reducidos para tirarlos enseguida.
+- **Lanzacohetes.** Su animación buscaba unas 300 piezas por su nombre en cada fotograma: de 4,1 a 1,6 ms, con los mismos movimientos (`G11FinishV2.part`).
+- **La IA decide lo mismo y tarda entre un 16 y un 33 % menos.** Misma huella en 2v2, 3v3, 1v2, 1v3, todos contra todos y 4v4.
+- **Pruebas.** `test_light_orders` (12.177 comprobaciones con ventana) compara todo lo que se guarda con lo mismo calculado de cero. `test_unit_model_reuse` incluye ya edificios y repetidores (27.661) y `test_finished_buildings`, los que se hacen sin maqueta (4.656).
+- **CI de ecaa63012.** 144 en verde, 2 omitidos y 6 en rojo: los 4 conocidos, y `contract` y `navigation`. Estos dos buscaban la identidad de A08 en un archivo del que ya se había mudado; corregido en 12d7fcbe6.
+- **Sin comprobar.** Nada de esto se ha medido en un teléfono.
+
 **Punto exacto de continuación:**
 0. Lo primero en la próxima sesión:
    - Mirar la CI de esta rama: solo se esperan los 4 fallos conocidos (`build` de páginas 3D, `launcher-native-qa` G11, `native` M04 y `pending-orders`).
-   - Reconstruir la escena después de mover cuesta de 43 a 126 ms, y abrir la batalla tiene un paso de 1 s seguido.
    - Dar a Edwin el informe por áreas con porcentajes y las decisiones pendientes.
+   - Si se quiere seguir con la fluidez: en mapas de 48 × 36, confirmar aún cuesta unos 100 ms, sobre todo por rehacer la escena entera.
 1. Prueba de Edwin en el S23: pausas, batería, memoria, tamaños grandes, niveles de dificultad, final del C50, misiones 11, 18, 41, 25, 27, 28 y 44, y Wi-Fi con dos teléfonos.
 2. Decisiones de la auditoría y de la venta: requisitos de Google Play, idiomas, derechos, pistas de música, anuncios y Nudo Ocho.
 3. IA: mapas de 40 × 30 o mayores.

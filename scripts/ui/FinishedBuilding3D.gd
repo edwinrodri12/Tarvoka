@@ -32,12 +32,13 @@ static func mesh_for(kind: String, level: int) -> ArrayMesh:
 	return _meshes[path]
 
 # Damaged looks stay with the stand-ins, which have all five of them.
+static func ready(kind: String, level: int, faction: int, damage: int = 0) -> bool:
+	return enabled and damage == 0 and faction >= -1 and faction < Style.FACTIONS.size() and mesh_for(kind,level) != null
+
 static func build(kind: String, level: int, faction: int, damage: int = 0) -> MeshInstance3D:
-	if not enabled or damage != 0 or faction < -1 or faction >= Style.FACTIONS.size():
+	if not ready(kind,level,faction,damage):
 		return null
 	var mesh: ArrayMesh = mesh_for(kind,level)
-	if mesh == null:
-		return null
 	var model := MeshInstance3D.new()
 	model.name = "EdificioFinal_"+kind
 	model.mesh = mesh

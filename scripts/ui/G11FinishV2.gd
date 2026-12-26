@@ -197,13 +197,35 @@ static func _update_side(multimesh: MultiMesh, side: int,
         var origin := Vector3(float(side)*TRACK_CENTER_X,here.x,here.y)
         multimesh.set_instance_transform(i,Transform3D(basis,origin))
 
+# The part of that name inside `owner`, looked for only once. The rig asks for
+# some three hundred in every frame, and going through the whole launcher for
+# each one took 4 ms of it. Kept here by number, not in the vehicle: its data
+# is copied and compared. One that is no longer there is looked for again.
+const KNOWN_OWNERS := 256
+static var _known: Dictionary = {}
+
+static func part(owner: Node, name: String) -> Node:
+    var who: int = owner.get_instance_id()
+    if not _known.has(who):
+        if _known.size() >= KNOWN_OWNERS:
+            _known.clear()
+        _known[who] = {}
+    var names: Dictionary = _known[who]
+    if names.has(name):
+        var kept := instance_from_id(names[name]) as Node
+        if kept != null and owner.is_ancestor_of(kept):
+            return kept
+    var found: Node = owner.find_child(name,true,false)
+    if found != null:
+        names[name] = found.get_instance_id()
+    return found
+
 static func pose_tracks(model: Node3D, normalized_progress: float) -> bool:
     if model == null or not bool(model.get_meta(FLAG,false)):
         return false
     var offset: float = normalized_progress*LINK_TRAVEL
     for side in [-1,1]:
-        var instance := model.find_child("G11V2_OrugaAnimada_%d" % side,
-            true,false) as MultiMeshInstance3D
+        var instance := part(model,"G11V2_OrugaAnimada_%d" % side) as MultiMeshInstance3D
         if instance == null or instance.multimesh == null:
             return false
         _update_side(instance.multimesh,side,offset)

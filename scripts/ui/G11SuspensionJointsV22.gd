@@ -6,6 +6,7 @@ class_name TarvokaG11SuspensionJointsV22
 # The lower clevis is parented to chassis, NOT to the spinning wheel pivot:
 # it follows wheel bounce via update_pose() without rotating with the tire.
 # Cutaway is opt-in and only intended for the Studio inspection UI.
+const FinishV2 = preload("res://scripts/ui/G11FinishV2.gd")
 const FLAG := "tarvoka_g11_suspension_joints_v22"
 const REQUIRED := "tarvoka_g11_shock_mount_finish_v21"
 const CUTAWAY := "tarvoka_g11_v22_studio_cutaway_side"
@@ -93,7 +94,7 @@ static func _pin(upper: bool) -> CylinderMesh:
     return mesh
 
 static func _part(model: Node3D,name: String) -> Node3D:
-    return model.find_child(name,true,false) as Node3D
+    return FinishV2.part(model,name) as Node3D
 
 static func _hinge(parent: Node3D,name: String,
         upper: bool,position: Vector3) -> Node3D:

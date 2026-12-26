@@ -226,6 +226,7 @@ var produce_button: Button
 var resupply_button: Button
 var relay_status: Label
 var _unit_summary_cache_key := -1
+var _objectives_key := -1
 var _strategic_header_key: Array = []
 var strategic_header_refresh_count := 0
 var unit_summary_refresh_count := 0 # Diagnostics for headless regression tests.
@@ -2127,9 +2128,12 @@ func _process(_delta: float) -> void:
         objectives_panel._set_navigation_allowed(_site_navigation_context_available())
     if is_instance_valid(command_menu) and command_menu.visible:
         command_menu.sync_live(summary_key)
+    # The player plays in 3D and never sees the panels of the flat board:
+    # writing them again after every touch took longer than drawing the battle.
+    var flat: bool = battle_hud_overlay.modulate.a > 0.0
     var minimap_key: int = hash([summary_key,board.iso_enabled,board.iso_zoom,board.iso_pan,
         board.view_zoom,board.view_pan,board.size,board.map_dimensions(),board.battery_saver])
-    if minimap_key != _minimap_view_key:
+    if flat and minimap_key != _minimap_view_key:
         _minimap_view_key = minimap_key
         if battle_minimap != null and board.iso_enabled:
             battle_minimap.queue_redraw()
@@ -2142,7 +2146,11 @@ func _process(_delta: float) -> void:
     # the previous match's Main summary cache to drive a live viewport.
     if is_instance_valid(battle_3d_view) and battle_3d_view.visible:
         battle_3d_view.sync_live_battle(hash([summary_key,board.battery_saver]))
-    if summary_key != _unit_summary_cache_key:
+    if summary_key != _objectives_key:
+        _objectives_key = summary_key
+        if objectives_panel != null and objectives_panel.visible:
+            objectives_panel.refresh_from_state(board.state,_radar_viewer(),board.ai_enabled,_site_navigation_context_available())
+    if flat and summary_key != _unit_summary_cache_key:
         _unit_summary_cache_key = summary_key
         _refresh_unit_detail()
         unit_summary_refresh_count += 1
@@ -2288,8 +2296,6 @@ func _process(_delta: float) -> void:
         # For units and buildings the graphical compact card replaces it,
         # rather than consuming a third of the map with duplicate details.
         compact_info_body.visible = not compact_dossier.visible and not context_visible
-        if objectives_panel != null and objectives_panel.visible:
-            objectives_panel.refresh_from_state(board.state,_radar_viewer(),board.ai_enabled,_site_navigation_context_available())
         var field_text: String = BattleReport.field_summary(board.state,_radar_viewer())
         if board.state.has("opening"):
             var remaining_orders: int = int(board.state["opening"]["limit"]) - int(board.state["opening"]["used"])
@@ -2319,46 +2325,10 @@ func _process(_delta: float) -> void:
         if confirm_button.text != button_text:
             confirm_button.text = button_text
 
-    _refresh_strategic_header(summary_key)
-    # Compact controls mirror exactly the same guards as the full sidebar.
-    # Never bypass pending-order confirmation or turn ownership.
-    var command_locked:bool=board.campaign_locked or board._ai_running
-    var pending_available:bool=_public_pending_available()
-    compact_confirm.disabled = int(board.state.get("winner",-1)) == -1 and not pending_available
-    compact_confirm.text = "Resultados" if int(board.state.get("winner",-1)) != -1 else ("No disponible" if not board.pending_order.is_empty() and not pending_available else ("Atacar" if str(board.pending_order.get("kind","")) == "attack" else "Confirmar"))
-    compact_cancel.disabled = board.pending_order.is_empty() and board.selected_id.is_empty() and board.inspected_enemy_id.is_empty() and board.selected_factory_pos == Vector2i(-1,-1)
-    compact_end_turn.disabled = command_locked or int(board.state.get("winner",-1)) != -1 or not board.pending_order.is_empty() or not Identity.Commands.at_the_controls(board.state,board.ai_enabled)
-    _refresh_legacy_purchase(summary_key)
-    _update_text(economy_event,board.last_economy_report)
-    economy_event.visible = board.state.has("economy") and not board.last_economy_report.is_empty()
-    _update_text(enemy_turn_label, board.last_enemy_turn_report)
-    enemy_turn_label.visible = not board.last_enemy_turn_report.is_empty()
-    _update_text(autosave_alert, board.autosave_warning)
-    autosave_alert.visible = not board.autosave_warning.is_empty()
     var winner := int(board.state.get("winner", -1))
-    battlefield_status.visible = winner == -1
-    order_preview_label.visible = winner == -1 and not board.pending_order.is_empty()
-    end_button.disabled = compact_end_turn.disabled
-    cancel_button.disabled = compact_cancel.disabled
-    confirm_button.disabled = compact_confirm.disabled
-    confirm_button.text = "Ver resultados" if winner != -1 else ("Orden no disponible" if not board.pending_order.is_empty() and not pending_available else ("Confirmar ataque" if str(board.pending_order.get("kind","")) == "attack" else ("Confirmar movimiento" if str(board.pending_order.get("kind","")) == "move" else "Confirmar orden")))
-    result_banner.visible = winner != -1
+    if flat:
+        _refresh_flat_controls(summary_key,winner)
     _refresh_terminal_summary(summary_key,winner)
-    if winner in [0,1]:
-        _update_text(status_label, "Batalla terminada")
-    else:
-        var team_id: int = int(board.state.get("faction",0))
-        var team_label := Identity.name_for(board.state,team_id)
-        if board.state.has(Identity.STATE_FIELD):
-            team_label = "%s · Bando %d" % [Identity.name_for(board.state,team_id),team_id+1]
-        _update_text(status_label, "%s | %s" % [team_label,board.message])
-    compact_status.text = status_label.text
-    compact_detail.text = unit_label.text.replace("\n","  ")
-    if expanded_header != null:
-        expanded_confirm.text = "RESULTADOS" if winner != -1 else ("CONFIRMAR" if board.pending_order.is_empty() else str(confirm_button.text).to_upper())
-        expanded_confirm.disabled = confirm_button.disabled
-        expanded_cancel.disabled = cancel_button.disabled
-        expanded_end_turn.disabled = end_button.disabled
     # Show final results only once per terminal state. Closing the panel to
     # inspect the field must never auto-open it again on subsequent frames.
     if results_panel != null:
@@ -2381,6 +2351,46 @@ func _process(_delta: float) -> void:
                 # Refresh the perspective of an OPEN result, not a dismissed
                 # report. The seen signature still identifies the same match.
                 _open_results_screen()
+
+func _refresh_flat_controls(summary_key: int, winner: int) -> void:
+    _refresh_strategic_header(summary_key)
+    # Compact controls mirror exactly the same guards as the full sidebar.
+    # Never bypass pending-order confirmation or turn ownership.
+    var command_locked:bool=board.campaign_locked or board._ai_running
+    var pending_available:bool=_public_pending_available()
+    compact_confirm.disabled = int(board.state.get("winner",-1)) == -1 and not pending_available
+    compact_confirm.text = "Resultados" if int(board.state.get("winner",-1)) != -1 else ("No disponible" if not board.pending_order.is_empty() and not pending_available else ("Atacar" if str(board.pending_order.get("kind","")) == "attack" else "Confirmar"))
+    compact_cancel.disabled = board.pending_order.is_empty() and board.selected_id.is_empty() and board.inspected_enemy_id.is_empty() and board.selected_factory_pos == Vector2i(-1,-1)
+    compact_end_turn.disabled = command_locked or int(board.state.get("winner",-1)) != -1 or not board.pending_order.is_empty() or not Identity.Commands.at_the_controls(board.state,board.ai_enabled)
+    _refresh_legacy_purchase(summary_key)
+    _update_text(economy_event,board.last_economy_report)
+    economy_event.visible = board.state.has("economy") and not board.last_economy_report.is_empty()
+    _update_text(enemy_turn_label, board.last_enemy_turn_report)
+    enemy_turn_label.visible = not board.last_enemy_turn_report.is_empty()
+    _update_text(autosave_alert, board.autosave_warning)
+    autosave_alert.visible = not board.autosave_warning.is_empty()
+    battlefield_status.visible = winner == -1
+    order_preview_label.visible = winner == -1 and not board.pending_order.is_empty()
+    end_button.disabled = compact_end_turn.disabled
+    cancel_button.disabled = compact_cancel.disabled
+    confirm_button.disabled = compact_confirm.disabled
+    confirm_button.text = "Ver resultados" if winner != -1 else ("Orden no disponible" if not board.pending_order.is_empty() and not pending_available else ("Confirmar ataque" if str(board.pending_order.get("kind","")) == "attack" else ("Confirmar movimiento" if str(board.pending_order.get("kind","")) == "move" else "Confirmar orden")))
+    result_banner.visible = winner != -1
+    if winner in [0,1]:
+        _update_text(status_label, "Batalla terminada")
+    else:
+        var team_id: int = int(board.state.get("faction",0))
+        var team_label := Identity.name_for(board.state,team_id)
+        if board.state.has(Identity.STATE_FIELD):
+            team_label = "%s · Bando %d" % [Identity.name_for(board.state,team_id),team_id+1]
+        _update_text(status_label, "%s | %s" % [team_label,board.message])
+    compact_status.text = status_label.text
+    compact_detail.text = unit_label.text.replace("\n","  ")
+    if expanded_header != null:
+        expanded_confirm.text = "RESULTADOS" if winner != -1 else ("CONFIRMAR" if board.pending_order.is_empty() else str(confirm_button.text).to_upper())
+        expanded_confirm.disabled = confirm_button.disabled
+        expanded_cancel.disabled = cancel_button.disabled
+        expanded_end_turn.disabled = end_button.disabled
 
 # The strategic rails share a single typed projection and update only
 # when the canonical HUD input changes. Dynamic order buttons remain live.
@@ -4034,6 +4044,10 @@ func _show_flat_board(shown: bool) -> void:
     for layer in [main_layout,battle_hud_overlay]:
         if is_instance_valid(layer):
             layer.modulate.a = 1.0 if shown else 0.0
+    # What is transparent is drawn all the same: its map took 0.2 s to make
+    # while the battle was being prepared.
+    if is_instance_valid(board):
+        board.covered = not shown
 
 func _schedule_default_battle_3d() -> void:
     # Confirmation dialogs can still be closing in the deferred frame.

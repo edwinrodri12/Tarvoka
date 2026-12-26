@@ -5,6 +5,7 @@ class_name TarvokaG11ExhaustV9
 # primitive spherical launch smoke. Keeps the twelve V8 fire times unchanged.
 # All meshes are children of the real launcher and travel with its elevation.
 const FLAG := "tarvoka_g11_exhaust_v9"
+const FinishV2 = preload("res://scripts/ui/G11FinishV2.gd")
 const V8 = preload("res://scripts/ui/G11SequentialSalvoV8.gd")
 const COUNT := 12
 const EXHAUST_LIFETIME := 0.132
@@ -142,7 +143,7 @@ static func _add(parent: Node3D, name: String,
     return part
 
 static func _parts(model: Node3D) -> Node3D:
-    return model.find_child(_BORE,true,false) as Node3D
+    return FinishV2.part(model,_BORE) as Node3D
 
 static func apply(model: Node3D) -> bool:
     if model == null or bool(model.get_meta(FLAG,false)):
@@ -211,17 +212,14 @@ static func reset(model: Node3D) -> bool:
         return false
     for i in range(COUNT):
         for prefix in [_CORE,_TRAIL,_PRESSURE,_RESIDUAL]:
-            var part := launcher.find_child(prefix+"%02d" % i,
-                true,false) as MeshInstance3D
+            var part := FinishV2.part(launcher,prefix+"%02d" % i) as MeshInstance3D
             if part == null:
                 return false
             part.visible = false
             part.scale = Vector3.ONE
             part.rotation_degrees = Vector3.ZERO
-        var pressure := launcher.find_child(_PRESSURE+"%02d" % i,
-            true,false) as MeshInstance3D
-        var residual := launcher.find_child(_RESIDUAL+"%02d" % i,
-            true,false) as MeshInstance3D
+        var pressure := FinishV2.part(launcher,_PRESSURE+"%02d" % i) as MeshInstance3D
+        var residual := FinishV2.part(launcher,_RESIDUAL+"%02d" % i) as MeshInstance3D
         pressure.position = Vector3(0,0,V8.MUZZLE_Z-0.034)
         residual.position = Vector3(0,0,V8.MUZZLE_Z-0.15)
     model.set_meta(_REST,0)
@@ -241,14 +239,10 @@ static func pose(model: Node3D, progress: float) -> bool:
         var slot_id: int = int(V8.SLOT_ORDER[sequence])
         var elapsed: float = t-(V8.FIRST_SHOT
             +float(sequence)*V8.SHOT_INTERVAL)
-        var core := launcher.find_child(_CORE+"%02d" % slot_id,
-            true,false) as MeshInstance3D
-        var tail := launcher.find_child(_TRAIL+"%02d" % slot_id,
-            true,false) as MeshInstance3D
-        var pressure := launcher.find_child(_PRESSURE+"%02d" % slot_id,
-            true,false) as MeshInstance3D
-        var residual := launcher.find_child(_RESIDUAL+"%02d" % slot_id,
-            true,false) as MeshInstance3D
+        var core := FinishV2.part(launcher,_CORE+"%02d" % slot_id) as MeshInstance3D
+        var tail := FinishV2.part(launcher,_TRAIL+"%02d" % slot_id) as MeshInstance3D
+        var pressure := FinishV2.part(launcher,_PRESSURE+"%02d" % slot_id) as MeshInstance3D
+        var residual := FinishV2.part(launcher,_RESIDUAL+"%02d" % slot_id) as MeshInstance3D
         if core == null or tail == null or pressure == null or residual == null:
             return false
         var in_flight: bool = elapsed >= 0.0 and elapsed < V8.ROCKET_VISIBLE_FOR
