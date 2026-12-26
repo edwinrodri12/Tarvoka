@@ -1,0 +1,63 @@
+# Suites that no other workflow runs, one per line. The ones marked with
+# "window" measure letters or touch the screen and need a real one.
+test_ad_breaks
+test_ai_background
+test_all_facility_tiers
+test_arsenal_model_catalog
+test_audio_settings_safe_area_composition
+test_battle_roads
+test_battle_sight
+test_battle_warmup
+test_battle_woods
+test_biome_finish_recovery
+test_campaign_finale
+test_campaign_help
+test_campaign_level_picker
+test_campaign_levels
+test_campaign_new_map_screens
+test_campaign_passage
+test_commander_flash
+test_complete_match_setup
+test_computer_levels
+test_conquest_opening_skirmish
+test_evolution_everywhere
+test_evolution_ui
+test_finished_buildings
+test_finished_units
+test_ground_details
+test_ground_pictures
+test_land_edges
+test_large_letters
+test_light_orders
+test_map_editor_view
+test_match_commands
+test_match_formats
+test_match_free_for_all
+test_mobile_safe_command_content
+test_mobile_safe_inspection_layout
+test_mobile_safe_menu_command_composition
+test_objective_names
+test_online_match_history
+test_operation_continuation
+test_ost43_battle_session_routing
+test_random_world
+test_round_limit
+test_save_slots
+test_save_transfer
+test_shared_tables
+test_skirmish_map_catalog
+test_skirmish_map_code
+test_specialist_units
+test_story_civilians
+test_story_curtain
+test_story_map_touch
+test_story_motion
+test_story_motion_screens
+test_told_turn
+test_troop_transport
+test_visual_options_only_in_settings
+test_weather_ground
+test_campaign_prologue window
+test_campaign_system_back window
+test_interface_size window
+test_skirmish_generate_flow window
