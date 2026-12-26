@@ -28,7 +28,7 @@ Qué falta para poder vender el juego. Parte de la rama `claude/f1-f2-fog-mobili
 
 El juego se puede jugar de principio a fin. Lo que lo separa de la venta son sobre todo cuatro cosas: probarlo en teléfonos, cumplir los requisitos de Google Play, cerrar los derechos y decidir idiomas e internet.
 
-Media de las doce áreas del juego: 91 %. Con idiomas, derechos y Google Play: 80 %. El juego por internet no entra en ninguna de las dos.
+Media de las doce áreas del juego: 92 %. Con idiomas, derechos y Google Play: 80 %. El juego por internet no entra en ninguna de las dos.
 
 ## Cuánto falta
 
