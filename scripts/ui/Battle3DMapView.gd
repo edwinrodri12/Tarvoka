@@ -2670,10 +2670,13 @@ func _confirm_3d_order() -> void:
                 a07_pre_hp[id]=int(unit.get("hp",0))
                 a07_public_models[id]={"model":public_model,"cell":unit.get("pos",Vector2i(-1,-1))}
     var order_kind: String=str(order.get("kind",""))
+    # The drivers of the launcher and of the anti-aircraft tank know nothing of
+    # roads nor mountains: only the public route carries them (BattlePublicMotion3D).
+    var driven: Array=["fighter","patrol","bomber"] if order_kind=="move" else ["mlrs","mobile_aa","fighter","patrol","bomber"]
     if order_kind in ["move","attack","attack_camp"]:
         for item in _state_snapshot.get("units",[]):
             if item is Dictionary and str(item.get("id",""))==command_id and (
-                    str(item.get("role","")) in ["mlrs","mobile_aa","fighter","patrol","bomber"]) and (
+                    str(item.get("role","")) in driven) and (
                     order_kind!="attack_camp" or str(item.get("role",""))=="bomber") and (
                     int(item.get("faction",-1))==_viewing_side) and (
                     int(item.get("hp",0))>0):

@@ -2477,6 +2477,7 @@ static func native_quality_lod(high_quality: bool, used: int, limit: int) -> int
 # A flat Sprite3D, not a MeshInstance3D: airframe audits (rotor envelope,
 # piece counts, static batching) only inspect the aircraft's own meshes.
 static var _air_shadow_texture: GradientTexture2D
+static var _air_shadow_material: ShaderMaterial
 static func _air_ground_shadow(model: Node3D, altitude: float) -> void:
     for node in model.find_children("*","GeometryInstance3D",true,false):
         var part: GeometryInstance3D = node
@@ -2497,21 +2498,36 @@ static func _air_ground_shadow(model: Node3D, altitude: float) -> void:
         _air_shadow_texture.fill_to = Vector2(0.5,0.0)
         _air_shadow_texture.width = 64
         _air_shadow_texture.height = 64
+        # It falls on whatever is under the aircraft, a peak or a tank, which
+        # are nearer to the camera than the tile. The aircraft is nearer still.
+        # The camera is orthographic: this changes only what hides what.
+        var falls := Shader.new()
+        falls.code = """shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+uniform sampler2D shade : repeat_disable, filter_linear;
+void vertex() {
+    MODELVIEW_MATRIX[3].z += 1.7;
+}
+void fragment() {
+    ALBEDO = vec3(0.0);
+    ALPHA = texture(shade, UV).a;
+}
+"""
+        _air_shadow_material = ShaderMaterial.new()
+        _air_shadow_material.shader = falls
+        _air_shadow_material.set_shader_parameter("shade",_air_shadow_texture)
+        _air_shadow_material.render_priority = -1
     var blob := Sprite3D.new()
     blob.name = "SombraAereaEnCasilla"
     blob.texture = _air_shadow_texture
     blob.axis = Vector3.AXIS_Y
     blob.billboard = BaseMaterial3D.BILLBOARD_DISABLED
-    blob.shaded = false
-    blob.transparent = true
-    blob.double_sided = true
-    blob.render_priority = -1
+    blob.material_override = _air_shadow_material
     blob.pixel_size = 1.75/64.0
     blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     var k: Vector3 = model.scale
     blob.scale = Vector3(1.0/maxf(k.x,0.01),1.0,1.0/maxf(k.z,0.01))
-    # Over the road next to its tile too, while it flies there.
-    blob.position = Vector3(0,(-altitude+0.035+ROAD_LIFT)/maxf(k.y,0.01),0)
+    blob.position = Vector3(0,(-altitude+0.035)/maxf(k.y,0.01),0)
     model.add_child(blob)
 static func tactical_art_role(role: String) -> String:
     match role:

@@ -231,13 +231,7 @@ func _stage(visual: Dictionary, sight: Dictionary, steps: Variant, player_factio
         if cue.get("boards",false):
             tiles[cue["id"]] = cue["to"]
             _leaving[cue["id"]] = true
-    for effect in cues.combat_effects:
-        if int(effect.get("serial",0)) <= feedback.told() or bool(effect.get("structure",false)):
-            continue
-        if bool(effect["destroyed"]):
-            tiles[effect["target_id"]] = effect["target"]
-        if bool(effect.get("counter_destroyed",false)) or bool(effect.get("consumed",false)):
-            tiles[effect["actor_id"]] = effect["origin"]
+    tiles.merge(feedback.falls(cues,0),true)
     for unit in _saved_field.get("units",[]):
         if tiles.has(unit["id"]) and int(unit["hp"]) > 0:
             var last: Dictionary = unit.duplicate(true)

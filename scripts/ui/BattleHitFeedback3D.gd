@@ -32,7 +32,8 @@ const STRIDE := 20
 
 # A story board has no drivers of its own for those: everybody fires and falls
 # here. There a whole round is told step by step, so who falls stays in the
-# scene until its moment comes.
+# scene until its moment comes. The same goes in a skirmish for the turn of the
+# rival when it is told once it is over.
 var every_role := false
 var _departures: Array[Dictionary] = []
 var _leaves := 0.0 # When the shot that is being read is fired.
@@ -159,6 +160,11 @@ func busy() -> bool:
 func telling() -> bool:
 	return not (_hits.is_empty() and _strikes.is_empty() and _numbers.is_empty() and _wrecks.is_empty() and _departures.is_empty())
 
+# Nobody else shows this one. No driver plays a turn that is told, nor what a
+# leader or an empty tank does to somebody.
+func _alone(effect: Dictionary) -> bool:
+	return every_role or effect.get("told",false) or effect.has("power")
+
 static func _domain(role: String) -> String:
 	return Domains.domain(Roles.PROFILES.get(role,{}) if Roles.PROFILES.has(role) else Roles.Arsenal.profile(role))
 
@@ -219,21 +225,22 @@ func _ingest(board: Control, viewer: int, scene: Node3D, cells: Dictionary) -> v
 		_leaves = _clock + maxf(0.0,-float(effect.get("elapsed",0.0)))
 		var impact: float = _leaves + Timing.impact_at(attacker if seen_from else "")
 		var blast: bool = Sfx.public_impact_cue(effect).begins_with("explosion")
+		var alone: bool = _alone(effect)
 		if seen_from and not bool(effect.get("consumed",false)):
-			_shot(anchor(cells,origin,attacker),anchor(cells,target,defender),impact,blast,attacker)
+			_shot(anchor(cells,origin,attacker),anchor(cells,target,defender),impact,blast,attacker,alone)
 		var power: String = str(effect.get("power",""))
 		if not power.is_empty() and blast:
 			_from_the_sky(anchor(cells,target,defender),impact,power == "orden_onix")
 		_receive({"id":str(effect.get("target_id","")),"cell":target,"role":defender,"from":origin,
 			"damage":int(effect.get("damage",0)),"destroyed":bool(effect.get("destroyed",false)),
-			"blast":blast,"structure":structure,"spark":not power.is_empty() and not blast,"note":effect.get("note","")},impact,cells)
+			"blast":blast,"structure":structure,"spark":not power.is_empty() and not blast,"note":effect.get("note",""),"alone":alone},impact,cells)
 		if bool(effect.get("consumed",false)) and seen_from:
 			# A kamikaze drone flies into its target instead of vanishing.
 			var diver: String = str(effect.get("actor_id",""))
 			var dive := {"dive_to":anchor(cells,target,defender),"start":impact,"from_clock":_leaves}
 			if _wrecks.has(diver):
 				_wrecks[diver].merge(dive,true)
-			elif every_role:
+			elif alone:
 				dive.merge({"id":diver,"cell":origin,"role":attacker,"at":_leaves,"shot":_leaves})
 				_departures.append(dive)
 		var counter: int = int(effect.get("counter_damage",0))
@@ -241,11 +248,11 @@ func _ingest(board: Control, viewer: int, scene: Node3D, cells: Dictionary) -> v
 			var back: float = impact + Timing.COUNTER_AFTER
 			var counter_blast: bool = Sfx.public_impact_cue({"origin":target,"attacker_role":defender,"defender_role":attacker}).begins_with("explosion")
 			_strikes.append({"shot":_leaves,"id":str(effect.get("target_id","")),"cell":target,"role":defender,
-				"heading":origin-target,"start":back-STRIKE_LEAD,"end":back-STRIKE_LEAD+STRIKE})
-			_shot(anchor(cells,target,defender),anchor(cells,origin,attacker),back,counter_blast,defender)
+				"heading":origin-target,"start":back-STRIKE_LEAD,"end":back-STRIKE_LEAD+STRIKE,"told":alone})
+			_shot(anchor(cells,target,defender),anchor(cells,origin,attacker),back,counter_blast,defender,alone)
 			_receive({"id":str(effect.get("actor_id","")),"cell":origin,"role":attacker,"from":target,
 				"damage":counter,"destroyed":bool(effect.get("counter_destroyed",false)),
-				"blast":counter_blast,"structure":false},back,cells)
+				"blast":counter_blast,"structure":false,"alone":alone},back,cells)
 	var mends: Variant = board.get("mend_effects")
 	for cue in mends if mends is Array else []:
 		if int(cue["serial"]) <= _last_mend:
@@ -301,7 +308,7 @@ func _receive(hit: Dictionary, at: float, cells: Dictionary) -> void:
 		size *= 1.5
 		if _wrecks.has(hit["id"]):
 			_wrecks[hit["id"]]["start"] = at
-		elif every_role and not hit["structure"]:
+		elif hit["alone"] and not hit["structure"]:
 			_departures.append({"id":hit["id"],"cell":hit["cell"],"role":hit["role"],"at":at,"start":at,"shot":_leaves})
 	_bursts.append({"shot":_leaves,"at":at,"world":center,"size":size,"blast":hit["blast"] or hit["destroyed"],
 		"water":_naval(hit["role"]) and not hit.get("spark",false),"man":hit["role"] in INFANTRY and not hit["blast"],"spark":hit.get("spark",false)})
@@ -310,8 +317,8 @@ func _receive(hit: Dictionary, at: float, cells: Dictionary) -> void:
 
 # A short glowing streak that lands exactly when the hit happens.
 # Launchers, ships and aircraft with their own missiles already show theirs.
-func _shot(from: Vector3, to: Vector3, impact: float, heavy: bool, role: String) -> void:
-	if not every_role and (role in OWN_WRECK or role in ["mlrs","mobile_aa"]):
+func _shot(from: Vector3, to: Vector3, impact: float, heavy: bool, role: String, alone: bool) -> void:
+	if not alone and (role in OWN_WRECK or role in ["mlrs","mobile_aa"]):
 		return
 	if role == "submarine":
 		_torpedo(from,to,impact)
@@ -324,7 +331,7 @@ func _shot(from: Vector3, to: Vector3, impact: float, heavy: bool, role: String)
 	var flight: float = 0.26 if lob else 0.17
 	if role in MISSILES:
 		_trail(from,to,impact-flight,flight,0.0,0.30,clampi(roundi(from.distance_to(to)*2.4),6,16))
-	if every_role:
+	if alone:
 		_flash(from+(to-from).normalized()*0.55,impact-flight,0.75 if heavy else 0.5)
 	_streak(from,to,impact,flight,0.34 if heavy else 0.22,1.6 if lob else 0.0)
 
@@ -432,21 +439,21 @@ func _explode(burst: Dictionary) -> void:
 			var out := Vector3(_rng.randf_range(-0.5,0.5),_rng.randf_range(1.6,3.2),_rng.randf_range(-0.5,0.5))
 			_add(at,Vector3(c.x,c.y-0.5,c.z)+out*0.10,out,0.62,0.26*k,0.42*k,Color(0.86,0.95,1.0,0.85),Color(0.72,0.88,0.96,0),0.0,0.0,6.5)
 
-# Reactions to pose this frame: {id, cell, role, phase, blast, push}.
+# Reactions to pose this frame: {id, cell, role, phase, blast, push, alone}.
 func hits_now() -> Array:
 	var now: Array = []
 	for hit in _hits:
 		if _clock >= float(hit["start"]) and not hit["structure"] and not hit["destroyed"]:
-			now.append({"id":hit["id"],"cell":hit["cell"],"role":hit["role"],"blast":hit["blast"],"push":hit["push"],
+			now.append({"id":hit["id"],"cell":hit["cell"],"role":hit["role"],"blast":hit["blast"],"push":hit["push"],"alone":hit["alone"],
 				"phase":clampf((_clock-float(hit["start"]))/REACT,0.0,1.0)})
 	return now
 
-# The defender's answering shot.
+# The defender's answering shot, and "of" what it is a moment.
 func strikes_now() -> Array:
 	var now: Array = []
 	for strike in _strikes:
 		if _clock >= float(strike["start"]):
-			now.append({"id":strike["id"],"cell":strike["cell"],"role":strike["role"],"heading":strike["heading"],
+			now.append({"id":strike["id"],"cell":strike["cell"],"role":strike["role"],"heading":strike["heading"],"of":strike,
 				"phase":clampf((_clock-float(strike["start"]))/STRIKE,0.0,1.0)})
 	return now
 
@@ -475,21 +482,35 @@ func set_wounded(units: Array) -> void:
 	_wounded = units
 
 # Right before a scene is freed: units defeated by a public exchange and
-# without a wreck of their own leave it, to be seen falling.
+# without a wreck of their own leave it, to be seen falling. In a turn that is
+# told their moment has not come yet: see "falls".
 func adopt_casualties(scene: Node3D, board: Control, viewer: int) -> void:
 	if not is_instance_valid(scene) or not is_instance_valid(board):
 		return
 	for effect in board.combat_effects:
-		if effect.get("viewer") != viewer or bool(effect.get("structure",false)):
+		if effect.get("viewer") != viewer or bool(effect.get("structure",false)) or effect.get("told",false):
 			continue
 		if bool(effect.get("destroyed",false)):
-			_adopt(scene,str(effect.get("target_id","")),effect["target"],str(effect.get("defender_role","")))
+			_adopt(scene,str(effect.get("target_id","")),effect["target"],str(effect.get("defender_role","")),_alone(effect))
 		if bool(effect.get("counter_destroyed",false)) or bool(effect.get("consumed",false)):
-			_adopt(scene,str(effect.get("actor_id","")),effect["origin"],str(effect.get("attacker_role","")))
+			_adopt(scene,str(effect.get("actor_id","")),effect["origin"],str(effect.get("attacker_role","")),_alone(effect))
 
-# The last cue that has been read.
-func told() -> int:
-	return _last_serial
+# Who is lost in what is still to be told, and on which tile: whoever builds
+# the next scene has to put them there, and they leave it by themselves.
+func falls(board: Control, viewer: int) -> Dictionary:
+	var tiles := {}
+	for one in _departures:
+		tiles[one["id"]] = one["cell"]
+	for effect in board.combat_effects:
+		if int(effect.get("serial",0)) <= _last_serial or effect.get("viewer",viewer) != viewer or bool(effect.get("structure",false)):
+			continue
+		if not every_role and not effect.get("told",false):
+			continue
+		if bool(effect["destroyed"]):
+			tiles[effect["target_id"]] = effect["target"]
+		if bool(effect.get("counter_destroyed",false)) or bool(effect.get("consumed",false)):
+			tiles[effect["actor_id"]] = effect["origin"]
+	return tiles
 
 # Whether somebody who falls is still to be seen doing it.
 func awaits(id: String) -> bool:
@@ -498,7 +519,7 @@ func awaits(id: String) -> bool:
 func _depart(scene: Node3D, one: Dictionary) -> void:
 	if not is_instance_valid(scene):
 		return
-	_adopt(scene,one["id"],one["cell"],one["role"])
+	_adopt(scene,one["id"],one["cell"],one["role"],true)
 	if _wrecks.has(one["id"]):
 		for key in ["start","dive_to","from_clock"]:
 			if one.has(key):
@@ -506,20 +527,21 @@ func _depart(scene: Node3D, one: Dictionary) -> void:
 
 # Another order was given before the last one had been told to the end, and
 # its scene is about to be freed. What was already fired lands, over the new
-# scene; the rest is not waited for.
+# scene; the rest is not waited for. The board, whose clock moves first, may be
+# one step ahead of this one.
 func settle(scene: Node3D) -> void:
 	var told_lists: Array = [_hits,_strikes,_numbers,_bursts,_particles,_departures]
 	told_lists.append_array(_drains.values())
 	for list: Array in told_lists:
 		for i in range(list.size()-1,-1,-1):
-			if float(list[i].get("shot",0.0)) > _clock:
+			if float(list[i].get("shot",0.0)) > _clock+Timing.MAX_STEP:
 				list.remove_at(i)
 	for one in _departures:
 		_depart(scene,one)
 	_departures.clear()
 
-func _adopt(scene: Node3D, id: String, cell: Vector2i, role: String) -> void:
-	if id.is_empty() or (role in OWN_WRECK and not every_role) or _wrecks.has(id):
+func _adopt(scene: Node3D, id: String, cell: Vector2i, role: String, alone: bool) -> void:
+	if id.is_empty() or (role in OWN_WRECK and not alone) or _wrecks.has(id):
 		return
 	var model := scene.get_node_or_null(NodePath("Unidad3D_"+id)) as Node3D
 	if model == null or model.get_meta("cell",Vector2i(-9999,-9999)) != cell:
