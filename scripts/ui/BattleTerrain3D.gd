@@ -2524,7 +2524,8 @@ static func condition(model: Node3D, role: String, hp: int) -> void:
                 if foam != null and foam.mesh != null:
                     foam.position.y = .025/model.scale.y-foam.get_aabb().position.y
         "frigate":
-            model.scale = Vector3.ONE*0.56
+            # Between the corvette and the destroyer; its hull fits the tile.
+            model.scale = Vector3.ONE*0.67
             FrigateArt.set_damage(model,0 if hp>=13 else (1 if hp>=9 else (2 if hp>=5 else 3)))
         "landing_ship":
             # The 3.12-unit hull fits the 2.40-unit tile.
