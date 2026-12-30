@@ -1,0 +1,82 @@
+{
+  "sala_de_estrategia": {
+    "bpm": 108,
+    "start": 101568,
+    "frames": 2560000,
+    "crossfade_ms": 54,
+    "source_sha256": "ad282f483d7f1609b9ac71616242af5aac55bb91d3e4dc3fa945bfb89f9d4b38",
+    "master_wav_sha256": "75e00be3b39fef562d3819dcd3aed9853449386dfacaa3372708bd0d3a995f76"
+  },
+  "seleccion_comandantes": {
+    "bpm": 128,
+    "start": 174048,
+    "frames": 3420000,
+    "crossfade_ms": 83,
+    "source_sha256": "dcc7627b54e2dd3d7a9a20e32124c0a1e263c119afb34a93abefb321dd77b569",
+    "master_wav_sha256": "16423b9f99c6199933ef7ddd14598f5de902e959a27616bff1951aef58665a99"
+  },
+  "alianza_norte": {
+    "bpm": 120,
+    "start": 85440,
+    "frames": 3456000,
+    "crossfade_ms": 78,
+    "source_sha256": "86b6cf5a745d0445fdd3f1b278749c0f775ec84cab7ce028e0b9139784ac9798",
+    "master_wav_sha256": "8931d02b680ad31a56877930087921f32ba398f12f39ff349bf4c87ed0799c69"
+  },
+  "pacto_escarlata": {
+    "bpm": 136,
+    "start": 0,
+    "frames": 3977520,
+    "crossfade_ms": 56,
+    "source_sha256": "03bb4dd92571eae5c6cd1f01a623bd97b69a262083dd4466ecf99b1a9af463ce",
+    "master_wav_sha256": "1f63c31f6d5d56aa71b282f39946cf5b8b0d3dc3ebd874150f4dccce4b76826b"
+  },
+  "union_verde": {
+    "bpm": 112,
+    "start": 0,
+    "frames": 4111646,
+    "crossfade_ms": 48,
+    "source_sha256": "48535550fe6921aff90aec44709440e7181caa070ce5e2dbdb00b131bea5aa1e",
+    "master_wav_sha256": "a5cc1a9eb208a29a0f2f10fba02217d57a1af4543e3f1968752cf045e134921c"
+  },
+  "confederacion_solar": {
+    "bpm": 128,
+    "start": 5376,
+    "frames": 3420000,
+    "crossfade_ms": 82,
+    "source_sha256": "2b1cb83584129555ae8974559b5d3f58e0d2304ae9fb6cfa4577c630d9a85baf",
+    "master_wav_sha256": "bfe33a84532afdcf080201e7d44678ca177eee64b0139ff8882af16b0bae0119"
+  },
+  "sindicato_violeta": {
+    "bpm": 120,
+    "start": 0,
+    "frames": 3837360,
+    "crossfade_ms": 42,
+    "source_sha256": "7725332b6e49fbb64f27961a4fcca68c60c1202508f9222b4210fead52093528",
+    "master_wav_sha256": "0ba92803463db7d097e7752c6b1aca66fc79cf932c91a8c2d40fe1543d258696"
+  },
+  "legion_ambar": {
+    "bpm": 144,
+    "start": 0,
+    "frames": 3837360,
+    "crossfade_ms": 660,
+    "source_sha256": "ddd22eebd7e0ed1a397db4d116cfe39ce4eb1df0fc860662e24d32492b26c251",
+    "master_wav_sha256": "a7d94fc2d9d238f1c3f143cf71389b7f38dc5625c957a75dc9f0e9aa241d0ad2"
+  },
+  "dominio_turquesa": {
+    "bpm": 120,
+    "start": 0,
+    "frames": 3837360,
+    "crossfade_ms": 42,
+    "source_sha256": "243f99c05d745d37950b827e0ac7dc2b73b69e8eea5bd4aa8730bdbcb684c193",
+    "master_wav_sha256": "7aa0e4d032dc93740cd9d97014e4d2a5260fbcfd89ccadca0a5a8e91b4df0b7e"
+  },
+  "orden_onix": {
+    "bpm": 116,
+    "start": 0,
+    "frames": 4069084,
+    "crossfade_ms": 42,
+    "source_sha256": "15f1f7ab247af85921da473f0abc99320d4dfd9a3a7b46e4e1abe71bd467b27b",
+    "master_wav_sha256": "2a77bf7e08205e589a2ca07944bdf7af3912bebca82b488940fab8a454215d1a"
+  }
+}
