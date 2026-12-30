@@ -78,5 +78,303 @@
     "crossfade_ms": 42,
     "source_sha256": "15f1f7ab247af85921da473f0abc99320d4dfd9a3a7b46e4e1abe71bd467b27b",
     "master_wav_sha256": "2a77bf7e08205e589a2ca07944bdf7af3912bebca82b488940fab8a454215d1a"
+  },
+  "estandarte_de_acero_v3": {
+    "bpm": 120,
+    "source_sha256": "91e4e9bba586cdd89be06dfeeeb4f87daa5119fe5c053f3a5248d60775cea7c9",
+    "start": 0,
+    "frames": 5373360,
+    "crossfade_ms": 46,
+    "linear_gain": 1.2156362620162402,
+    "master_wav_sha256": "aaefed01ee77b09898a42b22bea8a99aea73794399efdab7b97e6964ec1b628c"
+  },
+  "estandarte_de_acero_v3_battle": {
+    "bpm": 134,
+    "source_sha256": "38ce0d50825d592382b16973ea48132a88e75e54609a253fd5ce3369c8d8f5b5",
+    "start": 0,
+    "frames": 3780047,
+    "crossfade_ms": 46,
+    "linear_gain": 0.899071991443634,
+    "master_wav_sha256": "ca32ea0448534e7f94c613283e725f4d30ab6ce303fd815eaacc5f22c452cd44"
+  },
+  "punta_de_lanza": {
+    "bpm": 144,
+    "source_sha256": "e3d74dd073e95c6bcbaf223ab038ea855e3a1f6594394815088ee5dc2a49868e",
+    "start": 0,
+    "frames": 4797360,
+    "crossfade_ms": 46,
+    "linear_gain": 0.964506212150334,
+    "master_wav_sha256": "844ee6fa380f9720b20adb5e75b79e5dae6263a3fb297ae4e6c6a2cf02791dd6"
+  },
+  "muralla_de_hierro": {
+    "bpm": 112,
+    "source_sha256": "5f86e32524cf844f8fb15748c1e9f83aca9db8b8232f061400851caaa16f78e3",
+    "start": 0,
+    "frames": 4934503,
+    "crossfade_ms": 46,
+    "linear_gain": 1.1924506425857544,
+    "master_wav_sha256": "93c8b29879406dd82be833bc69d672c77e9533120fe38e359a58e625ccd95487"
+  },
+  "tormenta_de_acero": {
+    "bpm": 140,
+    "source_sha256": "88e6e0f84b2fbe298944360f2da721f2a5999b196a9113ac6889e12a5b2814be",
+    "start": 0,
+    "frames": 4605360,
+    "crossfade_ms": 46,
+    "linear_gain": 1.1948224930820106,
+    "master_wav_sha256": "f36a69a1bea167c20049398c8ad4ed7f0c7e67e7876ac3393784e5ddb67512b7"
+  },
+  "oceanos_de_guerra": {
+    "bpm": 120,
+    "source_sha256": "5ce424b43a38c3dbe6d16a23dbbdca8bdd99476450c97131c17686ada4fe13b4",
+    "start": 0,
+    "frames": 4605360,
+    "crossfade_ms": 46,
+    "linear_gain": 1.7641775288964554,
+    "master_wav_sha256": "11006640156c922362ce4acba110e594e0f95d772851de59c58a721fc2c2bb8d"
+  },
+  "ruptura_de_limites": {
+    "bpm": 144,
+    "source_sha256": "2e528e9438786d83cf81e5215991fe7c98cce3e23cb2741a876ba08f2b20eeac",
+    "start": 16285,
+    "frames": 584603,
+    "fade_frames": 20160,
+    "linear_gain": 1.1309267038500461,
+    "master_wav_sha256": "880fa293da123c927017da57d8fa2bc2903b9fe183628e72b39f818e191f544b"
+  },
+  "abismo_hostil": {
+    "bpm": 100,
+    "source_sha256": "f67fe2beb39d73bab53bb7f7c1d8e748dd7e283fc3ae10628804692a5ffae410",
+    "start": 0,
+    "frames": 4605360,
+    "crossfade_ms": 46,
+    "linear_gain": 1.3436029641610951,
+    "master_wav_sha256": "f864528ebdacc7de414774ad1ea55fee7cdf2b1695d1c3f522a991e12bf562a7"
+  },
+  "alas_supersonicas": {
+    "bpm": 160,
+    "source_sha256": "7919aee3ddb50beca72ffed3abaef321c08419ea7d3d493a3ef587cf375c84de",
+    "start": 0,
+    "frames": 4605360,
+    "crossfade_ms": 46,
+    "linear_gain": 1.136728048324585,
+    "master_wav_sha256": "a81829b61643e2069d3a064eeabae0692c6d658b9aa00cc609a27eca42ebbadb"
+  },
+  "cielo_en_llamas": {
+    "bpm": 128,
+    "source_sha256": "197666ebaa099d32b6bedeeeac0615c6f4606013ce8ebedcdc69ca790781f8d9",
+    "start": 0,
+    "frames": 4677360,
+    "crossfade_ms": 46,
+    "linear_gain": 0.8668408975886842,
+    "master_wav_sha256": "a3019992ad11120b9d2f6b3062d91125a01a59d495b81d86181f811203d97d79"
+  },
+  "antes_del_primer_disparo": {
+    "bpm": 120,
+    "source_sha256": "ef7c36747cadf42339c357b41c97017d04ce3bf8144e6c45aaba18e22ef5a56f",
+    "start": 0,
+    "frames": 4605360,
+    "crossfade_ms": 46,
+    "linear_gain": 2.0266383231189957,
+    "master_wav_sha256": "8378c2d55bdf969ae040147e8b986d2f6065d10fcf25686bd51484e96431ebfc"
+  },
+  "fronteras_en_llamas": {
+    "bpm": 140,
+    "source_sha256": "492b7904516d63fb22630efab7ed2cf502f8bc7857bd8d5dd72a94027b362b4c",
+    "start": 0,
+    "frames": 4605360,
+    "crossfade_ms": 46,
+    "linear_gain": 0.9167492985725403,
+    "master_wav_sha256": "2b6c3899312f89ad561774f75bc388542dd98e4cf5103d254f971a6217a5159d"
+  },
+  "precio_de_la_victoria": {
+    "bpm": 108,
+    "source_sha256": "42da7d3bd4fdcace71d46a108cb47f4d3a24cd8bfa0ffb095f91c5027eb5a295",
+    "start": 0,
+    "frames": 5117360,
+    "crossfade_ms": 46,
+    "linear_gain": 1.088892486588447,
+    "master_wav_sha256": "a26de4a62dd03ffe83ebe888e98894cf5db0b790eacccbc584339a4f135f688e"
+  },
+  "expediente_nudo_siete": {
+    "bpm": 116,
+    "source_sha256": "b97a2829128ced5c8040b9490fc03be21912a4d630535995c19fd050f17b2f63",
+    "start": 0,
+    "frames": 4764257,
+    "crossfade_ms": 46,
+    "linear_gain": 1.4778088352605334,
+    "master_wav_sha256": "cb44efd65b6dbd4f61fd52af349d4900176e762d232fc21d0ce2ff592a829a94"
+  },
+  "precio_de_la_paz": {
+    "bpm": 112,
+    "source_sha256": "8ab0d66c2878aef298a55c5d1cdab221c753fc84b26e78ccc23730f63371f5df",
+    "start": 0,
+    "frames": 5345931,
+    "crossfade_ms": 46,
+    "linear_gain": 1.070043224325524,
+    "master_wav_sha256": "d8190a70a3050ae4a377b3643a34b0e0ca0b9a45bd08fd469db1a3a2792ea839"
+  },
+  "cuenta_regresiva": {
+    "bpm": 144,
+    "source_sha256": "037f20ea689cb18e84b2960cbdb618f77f38eb70b641ea8fc3e21b3990386da4",
+    "start": 0,
+    "frames": 3517360,
+    "crossfade_ms": 46,
+    "linear_gain": 1.8029108050687086,
+    "master_wav_sha256": "6959e5ea2099785f07288fa05eefbd659b4b2a958d7eb732840e93d407a28c75"
+  },
+  "ultima_linea": {
+    "bpm": 128,
+    "source_sha256": "be31b4d676b01dcd5c89c507ff530693ecff0e69111caf8474fcc7637b7943e5",
+    "start": 0,
+    "frames": 3957360,
+    "crossfade_ms": 46,
+    "linear_gain": 0.9772635698318481,
+    "master_wav_sha256": "36f1820e0b953885325f138607ac26687d46d0e9a8f5a3237e6f6317fe346537"
+  },
+  "silencio_de_radar": {
+    "bpm": 110,
+    "source_sha256": "a32a3530e0380b23f459bd494a991a217e0a21399d21581c8ace543aec79f998",
+    "start": 0,
+    "frames": 4186451,
+    "crossfade_ms": 46,
+    "linear_gain": 1.3294545412063599,
+    "master_wav_sha256": "1c934e8ee55ddbb4ab4e2056f635f0637e1277bb62cd789e267d3cedcbdbc3fb"
+  },
+  "mapas_de_meridian": {
+    "bpm": 108,
+    "source_sha256": "dd3da5ff893e16a5ea8a5d982befda87034354db9af9424fc9cad0f5edcf3ebe",
+    "start": 0,
+    "frames": 4264027,
+    "crossfade_ms": 46,
+    "linear_gain": 1.0054163932800293,
+    "master_wav_sha256": "8a53f166e923f5db8a9ccaf52a592a65fe7a46c61796ddf368095d74a45eff47"
+  },
+  "la_bandera_permanece": {
+    "bpm": 132,
+    "source_sha256": "a0983798af2323779194e38698b19923af50a9799a6ab53f25a7589dbaf5c9d3",
+    "start": 0,
+    "frames": 951804,
+    "fade_frames": 20160,
+    "linear_gain": 1.5200275182724,
+    "master_wav_sha256": "8e4afa92ad6abd417bd347390d483c0573be222b2fc87ce83e18afe1ceaa5f57"
+  },
+  "estandarte_caido": {
+    "bpm": 88,
+    "source_sha256": "bdf3732a210b36f515d3d39c3032a3fa2cde98fb17b111c5561a2ffb25ae3a1b",
+    "start": 541,
+    "frames": 892185,
+    "fade_frames": 20160,
+    "linear_gain": 1.493704704221182,
+    "master_wav_sha256": "da0ce01fc8e2d4bee9d1b0bd6bb8ba2ffa2cb625c790cf908a33504ddaac8fe8"
+  },
+  "mas_alla_de_meridian": {
+    "bpm": 104,
+    "source_sha256": "962a00fae40afe0afc69073da94caaec7b44fcdde5f50ffe55a0a395a39f4f05",
+    "start": 0,
+    "frames": 5856000,
+    "fade_frames": 79200,
+    "linear_gain": 1.2580794095993042,
+    "master_wav_sha256": "32c32e790bdcfb73f1dba7b29ad40f06a845dba2964da2fb66a0135ca56c3d58"
+  },
+  "introduccion": {
+    "bpm": 96,
+    "source_sha256": "9e50226bb7acafc49d5a37244c1e8a9a50315d0a7f337d9089dd906ba43d476d",
+    "start": 0,
+    "reprise": true,
+    "frames": 3792000,
+    "fade_frames": 153600,
+    "linear_gain": 1.639185142884315,
+    "master_wav_sha256": "967bdcc51887b6494e6ed02a6a0e1b11f51f3320f2a03065684cb64eaeae1285"
+  },
+  "jefe_final": {
+    "bpm": 150,
+    "source_sha256": "7510865d2d4a617a7d78acfecbec2590e54c17644d9f08f3e739af47415d29b0",
+    "start": 0,
+    "frames": 4298160,
+    "crossfade_ms": 46,
+    "linear_gain": 1.294017899449983,
+    "master_wav_sha256": "2d27761e836d54587ab75ca69bfcf647bfeeee8a8d7598c6f7ed6ef66cd49fa1"
+  },
+  "poder_alianza_norte": {
+    "bpm": 140,
+    "source_sha256": "ba0db9c57a74cab710485d9fc36d93cc5dd4b907ef9b02b1aefd4aa5c0c7e637",
+    "start": 16798,
+    "frames": 730819,
+    "fade_frames": 20160,
+    "linear_gain": 1.267403026231066,
+    "master_wav_sha256": "6500787d31cd8c8548bc6568cfcfd72c979376cbe77a51d0bd0df0e4baab049a"
+  },
+  "poder_confederacion_solar": {
+    "bpm": 132,
+    "source_sha256": "1c6cb8e2ff7f90374b0b3fd800797be0123e1fed9b737821d5ef3b3d3fdfc47a",
+    "start": 0,
+    "frames": 838060,
+    "fade_frames": 20160,
+    "linear_gain": 0.9629231691360474,
+    "master_wav_sha256": "c9300cc083a0761d4b3d0246b503d21d99bfb49d4d235a0a48160ea309df53d3"
+  },
+  "poder_dominio_turquesa": {
+    "bpm": 152,
+    "source_sha256": "ad48ef902dde396222cb33164cffb59a6664b1578d3e725ae099fe1f251f06a9",
+    "start": 347,
+    "frames": 767451,
+    "fade_frames": 20160,
+    "linear_gain": 1.2733872815637137,
+    "master_wav_sha256": "e5ffbfe3d639aec1675d5b98c99de9f168afaca459548fa26284dd7125983ee8"
+  },
+  "poder_legion_ambar": {
+    "bpm": 150,
+    "source_sha256": "cd813ede4436959d7a9f3de7e0bb3a902d8ca4ad18460be0023d01aee11dced2",
+    "start": 0,
+    "frames": 730826,
+    "fade_frames": 20160,
+    "linear_gain": 0.9447214749622219,
+    "master_wav_sha256": "d98316723b2dcaed9fe669b390a96ca25261c88e25efc3a882794187f75369b4"
+  },
+  "poder_orden_onix": {
+    "bpm": 116,
+    "source_sha256": "d4076fcf3a99daffcd7fe0ea4adcb6a2175de55590984aebad06299b717017a0",
+    "start": 10482,
+    "frames": 712292,
+    "fade_frames": 20160,
+    "linear_gain": 1.1941293757270008,
+    "master_wav_sha256": "95eb034d2268faf3169d570ab58c51f7b8981a713d1de83604c71b3ed269ccd7"
+  },
+  "poder_pacto_escarlata": {
+    "bpm": 136,
+    "source_sha256": "eff6fbb20f9cf2947737001e611bb5718a472f2c791b1ebc6815fa7a4596e446",
+    "start": 0,
+    "frames": 823473,
+    "fade_frames": 20160,
+    "linear_gain": 0.8587608504907178,
+    "master_wav_sha256": "fa4c733dbb5dd0e9f7dbe10788bb9359363badb19bad2df1198736d276d7dc7d"
+  },
+  "poder_sindicato_violeta": {
+    "bpm": 124,
+    "source_sha256": "a8b5154c6c2c0143e24d4a349547e39e4d70036901cd3c6c4447b1f3d5f65b05",
+    "start": 0,
+    "frames": 821985,
+    "fade_frames": 20160,
+    "linear_gain": 1.6674097266187096,
+    "master_wav_sha256": "ac68d50c391e62a710d27e50eea801e67fc0e08c7debcc99561659d68cc3474e"
+  },
+  "poder_union_verde": {
+    "bpm": 112,
+    "source_sha256": "dde3b35c402bf5770a1155c8c38917485a97e91307d80f5482f301d03a36ac6a",
+    "start": 0,
+    "frames": 953534,
+    "fade_frames": 20160,
+    "linear_gain": 1.1424518054315753,
+    "master_wav_sha256": "10c9dad1263c171b63b0b473e3519099d0b154a6e8f1766effe48f503c2f6ac4"
+  },
+  "superpoder": {
+    "bpm": 150,
+    "source_sha256": "253744787fff22d3594440e65adf4b73449e6d0d901d1e44e949d0f8cc9307e4",
+    "start": 11040,
+    "frames": 1236960,
+    "fade_frames": 67200,
+    "linear_gain": 1.1669342517852783,
+    "master_wav_sha256": "d20b90cb7bcd2a28e695722827e162aed9b389cb3d5fca0ae1b234578d4b8535"
   }
 }

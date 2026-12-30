@@ -1,4 +1,4 @@
-"""Render the ten Pulso táctico loops from the original 48 kHz stereo takes."""
+"""Render the Pulso táctico loops from the original 48 kHz stereo takes."""
 import argparse
 import hashlib
 import json
@@ -14,10 +14,19 @@ def render(source, key, edit):
     if rate != 48000 or raw.dtype != np.int16 or raw.shape[1:] != (2,):
         raise ValueError(f"Unexpected source format for {key}")
     start, frames = edit["start"], edit["frames"]
-    overlap = round(rate * edit["crossfade_ms"] / 1000)
+    overlap = round(rate * edit.get("crossfade_ms", 0) / 1000)
     audio = raw[start:start + frames + overlap].astype(np.float32) / 32768.
     if len(audio) != frames + overlap:
         raise ValueError(f"Truncated take for {key}")
+
+    if "fade_frames" in edit:
+        # Single-play cues retain their full duration, including the prologue.
+        if edit.get("reprise"):
+            audio[rate * 68:] += audio[:rate * 11] * .46
+        tail = edit["fade_frames"]
+        audio[:240] *= np.linspace(0, 1, 240)[:, None]
+        audio[-tail:] *= np.cos(np.linspace(0, np.pi / 2, tail)[:, None]) ** 2
+        return master(resample_poly(audio, 147, 160, axis=0), edit)
 
     if key == "sindicato_violeta":
         # Remove eight bars including a long rest, retaining the pickup.
@@ -44,8 +53,18 @@ def render(source, key, edit):
     first = audio[:650]
     previous = np.concatenate([audio[-1:], first[:-1]])
     score = abs(first - previous).max(axis=1) + .1 * abs(first).max(axis=1)
-    scale = 32767 * 10 ** (-2 / 20) / abs(audio).max()
-    return np.rint(np.roll(audio, -score.argmin(), axis=0) * scale).astype("int16")
+    return master(np.roll(audio, -score.argmin(), axis=0), edit)
+
+
+def master(audio, edit):
+    if "linear_gain" not in edit:
+        scale = 32767 * 10 ** (-2 / 20) / abs(audio).max()
+        return np.rint(audio * scale).astype("int16")
+    pcm = audio * edit["linear_gain"]
+    # Soft knee only for transient peaks in the more dynamic arrangements.
+    mask = abs(pcm) > .74
+    pcm[mask] = np.sign(pcm[mask]) * (.74 + .10 * np.tanh((abs(pcm[mask]) - .74) / .10))
+    return np.rint(pcm * 32767).astype("int16")
 
 
 def main():
