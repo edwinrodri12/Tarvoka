@@ -1,4 +1,5 @@
 extends SceneTree
+const OstMaster=preload("res://tests/helpers/OstMaster.gd")
 const Director=preload("res://scripts/audio/AudioDirector.gd")
 const Sfx=preload("res://scripts/audio/SfxPlayerV1.gd")
 const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
@@ -44,7 +45,7 @@ func _run() -> void:
     AudioServer.add_bus_effect(index,capture)
     var effect_index: int=AudioServer.get_bus_effect_count(index)-1
     check(d.set_track("estandarte_de_acero_v3","menu"),"actual master loaded")
-    check(d.music.stream is AudioStreamOggVorbis and d.music.stream.get_length()>100.0,"real master not fixture")
+    check(OstMaster.matches(d.music.stream,"estandarte_de_acero_v3"),"real master not fixture")
     d.music.seek(12.0)
     await create_timer(0.18).timeout
     var music: Dictionary=await measure("music_only")

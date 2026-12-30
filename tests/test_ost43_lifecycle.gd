@@ -1,4 +1,5 @@
 extends SceneTree
+const OstMaster=preload("res://tests/helpers/OstMaster.gd")
 # Actual engine callbacks and PCM, with injected application lifecycle notifications.
 # This Linux test does not claim Android OS/device lifecycle execution.
 const Director=preload("res://scripts/audio/AudioDirector.gd")
@@ -49,7 +50,7 @@ func _run() -> void:
     AudioServer.add_bus_effect(0,capture)
     var slot: int=AudioServer.get_bus_effect_count(0)-1
     check(d.set_track("alianza_norte","battle"),"real faction")
-    check(d.music.stream.get_length()>100.0,"actual original")
+    check(OstMaster.matches(d.music.stream,"alianza_norte"),"actual original")
     d.music.seek(12.0)
     await create_timer(0.15).timeout
     for i in range(3):
