@@ -22,21 +22,22 @@ static var BIOMES := {
 }
 const ATTEMPTS := 10
 const MIN_LAND := 42 # Percentage of the map that can be walked.
+const LONGEST_LINK := 8 # Cells of road drawn to join a loose piece.
 static var _last: Dictionary = {}
 
-# "anchors" are the cells of the standard deployment: always dry land. With
-# "narrow" (the second edition) no road is wider than one cell.
-static func build(seed: int, dims: Vector2i, biome: String, anchors: Array, narrow := false) -> Array:
-	var key: Array = [seed,dims,biome,narrow]
+# "anchors" are the cells of the standard deployment: always dry land. Since
+# edition 3 no road is wider than one cell, and since 4 none leads nowhere.
+static func build(seed: int, dims: Vector2i, biome: String, anchors: Array, edition := 2) -> Array:
+	var key: Array = [seed,dims,biome,edition]
 	if _last.get("key") != key:
-		_last = {"key":key, "map":_first_playable(seed,dims,biome,anchors,narrow)}
+		_last = {"key":key, "map":_first_playable(seed,dims,biome,anchors,edition)}
 	return _last["map"].duplicate(true)
 
-static func _first_playable(seed: int, dims: Vector2i, biome: String, anchors: Array, narrow: bool) -> Array:
+static func _first_playable(seed: int, dims: Vector2i, biome: String, anchors: Array, edition: int) -> Array:
 	var map: Array = []
 	for attempt in range(ATTEMPTS+1):
 		# The last one is always dry, so there is always a map.
-		map = _draw(seed,attempt,dims,biome,anchors,attempt == ATTEMPTS,narrow)
+		map = _draw(seed,attempt,dims,biome,anchors,attempt == ATTEMPTS,edition)
 		if not map.is_empty():
 			break
 	return map
@@ -89,7 +90,7 @@ static func _choose(rng: RandomNumberGenerator, weights: Dictionary) -> String:
 			return name
 	return "dry"
 
-static func _draw(seed: int, attempt: int, dims: Vector2i, biome: String, anchors: Array, dry: bool, narrow: bool) -> Array:
+static func _draw(seed: int, attempt: int, dims: Vector2i, biome: String, anchors: Array, dry: bool, edition: int, asphalt := false) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed*1000003+attempt*7919+dims.x*131+BIOMES.keys().find(biome)*17
 	var look: Dictionary = BIOMES[biome]
@@ -138,7 +139,7 @@ static func _draw(seed: int, attempt: int, dims: Vector2i, biome: String, anchor
 		for row in ways.duplicate():
 			if height-1-row not in ways:
 				ways.append(height-1-row)
-	var paved: bool = biome == "urban" or rng.randi()%4 != 0
+	var paved: bool = biome == "urban" or rng.randi()%4 != 0 or asphalt
 	var winding: Array = _noise(rng,half,height,3)
 	var spine: int = _between(rng,1,maxi(1,strip-2))
 	var rows: Array = []
@@ -171,12 +172,94 @@ static func _draw(seed: int, attempt: int, dims: Vector2i, biome: String, anchor
 		for x in range(half,dims.x):
 			row.append(land[height-1-y if turned else y][dims.x-1-x])
 		map.append(row)
-	if narrow:
+	var home := Vector2i(spine,rows[0])
+	var usable := false
+	if edition > 2:
 		var thin: Array = map.duplicate(true)
-		_narrow(thin,ground,dims,turned,Vector2i(spine,rows[0]))
-		if _settle(thin,spine,rows[0],dims,turned) and anchors.all(func(cell): return thin[cell.y][cell.x] != "water" and thin[cell.y][cell.x] != "mountain"):
-			return thin
-	return map if _settle(map,spine,rows[0],dims,turned) else []
+		_narrow(thin,ground,dims,turned,home)
+		usable = _settle(thin,spine,rows[0],dims,turned) and anchors.all(func(cell): return thin[cell.y][cell.x] != "water" and thin[cell.y][cell.x] != "mountain")
+		if usable:
+			map = thin
+	if not usable and not _settle(map,spine,rows[0],dims,turned):
+		return []
+	if edition > 3 and not _loose(map,home,dims,turned).is_empty():
+		# The bridges of a track looked like a broken road: pave all of it.
+		if not paved:
+			var whole: Array = _draw(seed,attempt,dims,biome,anchors,dry,edition,true)
+			if not whole.is_empty():
+				return whole
+		_join(map,home,dims,turned)
+	return map
+
+# Pieces of road that do not belong to the network of either home.
+static func _loose(map: Array, home: Vector2i, dims: Vector2i, turned: bool) -> Array:
+	var seen: Dictionary = {}
+	var pieces: Array = []
+	for start in [home,_twin(home,dims,turned)]:
+		if map[start.y][start.x] == "road" and not seen.has(start):
+			_piece(map,start,dims,seen)
+	for y in range(dims.y):
+		for x in range(dims.x):
+			if map[y][x] == "road" and not seen.has(Vector2i(x,y)):
+				pieces.append(_piece(map,Vector2i(x,y),dims,seen))
+	return pieces
+
+static func _twin(cell: Vector2i, dims: Vector2i, turned: bool) -> Vector2i:
+	return Vector2i(dims.x-1-cell.x,dims.y-1-cell.y if turned else cell.y)
+
+static func _piece(map: Array, start: Vector2i, dims: Vector2i, seen: Dictionary) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = [start]
+	seen[start] = true
+	var cursor := 0
+	while cursor < cells.size():
+		for direction in Rules.DIRECTIONS:
+			var next: Vector2i = cells[cursor]+direction
+			if _is_road(map,next.x,next.y,dims) and not seen.has(next):
+				seen[next] = true
+				cells.append(next)
+		cursor += 1
+	return cells
+
+# A loose piece gets a short road to the nearest other one. Without a way over
+# open ground it goes back to being ground, which can still be walked. Always
+# both of a pair, so the map stays even.
+static func _join(map: Array, home: Vector2i, dims: Vector2i, turned: bool) -> void:
+	for turn in range(dims.x*dims.y):
+		var pieces: Array = _loose(map,home,dims,turned)
+		if pieces.is_empty():
+			return
+		var link: Array[Vector2i] = _link(map,pieces[0],dims)
+		for cell: Vector2i in (link if not link.is_empty() else pieces[0]):
+			var twin: Vector2i = _twin(cell,dims,turned)
+			map[cell.y][cell.x] = "plain" if link.is_empty() else "road"
+			map[twin.y][twin.x] = map[cell.y][cell.x]
+
+# The cells between a piece of road and the nearest road that is not part of it.
+static func _link(map: Array, piece: Array[Vector2i], dims: Vector2i) -> Array[Vector2i]:
+	var from: Dictionary = {}
+	for cell in piece:
+		from[cell] = cell
+	var queue: Array[Vector2i] = piece.duplicate()
+	var far: Dictionary = {}
+	var cursor := 0
+	while cursor < queue.size():
+		var cell: Vector2i = queue[cursor]
+		cursor += 1
+		for direction in Rules.DIRECTIONS:
+			var next: Vector2i = cell+direction
+			if next.x < 0 or next.y < 0 or next.x >= dims.x or next.y >= dims.y or from.has(next):
+				continue
+			if map[next.y][next.x] == "road":
+				var link: Array[Vector2i] = []
+				while from[cell] != cell:
+					link.append(cell)
+					cell = from[cell]
+				return link
+			if map[next.y][next.x] in ["plain","forest"] and int(far.get(cell,0)) < LONGEST_LINK:
+				from[next] = cell
+				far[next] = int(far.get(cell,0))+1
+				queue.append(next)
+	return []
 
 # Ways that run side by side become a single one, and the cells left over get
 # back the ground they had. Always both of a pair, so the map stays even.

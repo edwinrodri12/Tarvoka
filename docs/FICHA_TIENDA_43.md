@@ -94,9 +94,9 @@ YOUR WAY
 | --- | --- | --- |
 | Icono | 512 × 512 | [Borrador](tienda/icono_512.png), el emblema del juego |
 | Imagen de cabecera | 1024 × 500 | Borradores en [español](tienda/cabecera_es.png) e [inglés](tienda/cabecera_en.png), con la escena del capítulo 1 |
-| Capturas de teléfono | al menos 1080 px en el lado corto | Falta: hacerlas en el S23 con la versión definitiva |
+| Capturas de teléfono | 1920 × 1080 | Siete borradores por idioma, hechos en el PC con el juego real: [costa](tienda/captura_es_1_costa.jpg), [historia](tienda/captura_es_2_historia.jpg), [ataque](tienda/captura_es_3_ataque.jpg), [invierno](tienda/captura_es_4_invierno.jpg), [desierto](tienda/captura_es_5_desierto.jpg), [editor](tienda/captura_es_6_editor.jpg) y [arsenal](tienda/captura_es_7_arsenal.jpg). En inglés se llaman `captura_en_…` |
 
-Ideas para las capturas: una escena de la historia, una batalla grande, la previsión de un ataque, el editor de mapas, los ocho líderes y la preparación de una escaramuza.
+Conviene repetirlas en el S23 con la versión definitiva. Google admite hasta ocho por tipo de dispositivo: queda sitio para una batalla grande o los ocho líderes.
 
 ## Política de privacidad
 

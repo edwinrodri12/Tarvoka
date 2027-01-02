@@ -29,6 +29,21 @@ func _check(ok: bool, what: String) -> void:
 func _land(id: int, seed: int, biome: String) -> Array:
 	return Scenarios.selected_terrain(W,Rules.SIZES[id],seed,biome)
 
+func _count(land: Array, kind: String) -> int:
+	return land.reduce(func(sum,row): return sum+row.count(kind),0)
+
+# Networks of road that do not touch each other.
+func _pieces(land: Array) -> int:
+	var dims: Vector2i = Rules.map_size(land)
+	var seen: Dictionary = {}
+	var found := 0
+	for y in range(dims.y):
+		for x in range(dims.x):
+			if land[y][x] == "road" and not seen.has(Vector2i(x,y)):
+				found += 1
+				World._piece(land,Vector2i(x,y),dims,seen)
+	return found
+
 func _worlds() -> void:
 	var turned := 0
 	var mirrored := 0
@@ -64,34 +79,46 @@ func _worlds() -> void:
 			_check(_land(id,7,biome) == seen[0],"not repeatable %s %s" % [dims,biome])
 	_check(turned > 10 and mirrored > 10,"one symmetry only: %d turned, %d mirrored" % [turned,mirrored])
 
-# No road is wider than a cell. A battle saved before that (second edition) still
-# finds the map it was played on.
+# No road is wider than a cell, and since the fourth edition none leads nowhere.
+# A battle saved on an earlier edition still finds the map it was played on.
 func _roads() -> void:
 	var before := PackedStringArray()
-	var wide := [0,0]
+	var third := PackedStringArray()
+	var wide := [0,0,0]
+	var broken := 0
 	for id in range(Rules.SIZES.size()):
 		var dims: Vector2i = Rules.SIZES[id]
 		for biome in Biomes.CHOICES:
 			for seed in [977,9770]:
 				var old: Array = Scenarios.geographic_terrain(seed,dims,biome,2)
-				var new: Array = _land(id,seed,biome)
+				var new: Array = Scenarios.geographic_terrain(seed,dims,biome,3)
+				var now: Array = _land(id,seed,biome)
 				before.append(str(old).md5_text())
+				third.append(str(new).md5_text())
+				var what := "%s %s %d" % [dims,biome,seed]
+				_check(_pieces(now) <= 1,"a road that leads nowhere "+what)
+				if _pieces(new) > 1:
+					broken += 1
+				elif _count(new,"road") == 0 or _count(new,"road") >= dims.x:
+					_check(now == new,"a map that was right changed "+what)
 				var same := true
 				for y in range(dims.y):
 					for x in range(dims.x):
 						same = same and (new[y][x] == old[y][x] or old[y][x] == "road" or new[y][x] == "water")
 						if x > 0 and y > 0:
-							for n in 2:
-								var map: Array = [old,new][n]
+							for n in 3:
+								var map: Array = [old,new,now][n]
 								wide[n] += int(map[y][x] == "road" and map[y-1][x] == "road" and map[y][x-1] == "road" and map[y-1][x-1] == "road")
 				_check(same,"something else than the roads changed %s %s %d" % [dims,biome,seed])
 	_check("".join(before).md5_text() == "966caaa95043faa7f4e86d51b446a34e","the maps of the saved battles changed: "+"".join(before).md5_text())
-	_check(wide[1]*8 < wide[0],"roads still wide: %s" % [wide])
+	_check("".join(third).md5_text() == "a94643f0b670996c02ee1eec3369866e","the maps of the third edition changed: "+"".join(third).md5_text())
+	_check(broken > 10,"no example of a broken road: %d" % broken)
+	_check(wide[1]*8 < wide[0] and wide[2]*8 < wide[0],"roads still wide: %s" % [wide])
 	var board := Board.new()
 	root.add_child(board)
 	board.autosave_enabled = false
 	board.new_game(W,true,false,false,true,true,true,0,977,Vector2i(16,12),{},"clear",false,"temperate",true,true)
-	for edition in [2,3]:
+	for edition in [2,3,4]:
 		var state: Dictionary = board.state.duplicate(true)
 		state[Scenarios.GEOGRAPHY_FIELD] = edition
 		state["terrain"] = Scenarios.geographic_terrain(977,Vector2i(16,12),"temperate",edition)
@@ -115,7 +142,7 @@ func _points() -> void:
 		var land: Array = _land(row[0],row[2],row[1])
 		var drowned: bool = not Session.start([],land,0,false,true,true,true).has_all(["economy","control"])
 		moved += int(drowned)
-		_check(drowned or row[0] != 3 or row[2] != 79584,"the example is no longer one: "+what)
+		_check(drowned or row[1] != "winter" or row[2] != 301185,"the example is no longer one: "+what)
 		var board: Control = Board.new()
 		board.autosave_enabled = false
 		root.add_child(board)

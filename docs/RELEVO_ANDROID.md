@@ -673,7 +673,8 @@ Tocar una unidad, elegir destino y confirmar rehacía casi todo, aunque no hubie
 - **Por qué la bruma no es la del motor.** Activarla pedía otra versión de cada material y detenía el primer cuadro más de un segundo. Es una lámina sobre la tierra de alrededor.
 - **Textos.** Las unidades se nombran «Guardia (5,10)» en los avisos, la lista del ejército, la ficha y Evolución: antes se veía el código interno («P0_4_9»). La academia y las misiones conservan sus letras (`UnitRoles.called`). Corregidos plurales como «1 turnos».
 - **Emulador en español.** Las máscaras de la portada son del juego en español y el emulador está en inglés. Las pruebas fijan el idioma de la app con `cmd locale set-app-locales`. En la [ejecución 53270631703](https://github.com/edwinrodri12/Tarvoka/actions/runs/53270631703) pasan `active-battle` y `lifecycle`, con red y sin ella; `pending-orders` sigue igual. Dos de tres veces el emulador agotó los 60 s de `wait-for-broadcast-idle` antes de abrir el juego: la espera pasa a 180 s y la comprobación no cambia.
-- **Ficha y privacidad.** Borradores en español e inglés en [FICHA_TIENDA_43.md](FICHA_TIENDA_43.md). Nada publicado.
+- **Ficha y privacidad.** Borradores en español e inglés en [FICHA_TIENDA_43.md](FICHA_TIENDA_43.md), con siete capturas por idioma en `docs/tienda`. Nada publicado.
+- **Carreteras sueltas.** Uno de cada cinco mapas al azar dibujaba trozos de carretera que no llevaban a ningún sitio. Cuarta edición del generador (`RandomWorld._join`): ninguno en 4.320 mapas. Las partidas guardadas conservan su mapa. Los códigos de mapa y el Wi-Fi piden la misma versión en los dos teléfonos (`LanMatch.PROTOCOL` 5).
 - **Sin comprobar.** Nada de esto se ha visto en un teléfono real.
 
 **Punto exacto de continuación:**

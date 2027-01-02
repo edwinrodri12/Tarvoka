@@ -67,6 +67,7 @@ Petición de Edwin: que en el generador de mapas todos los parámetros sean alea
 
 - `RandomWorld.gd` crea relieve, agua (seco, río, arroyos, lagos, costa, golfo, pantano o islas), bosques, caminos, cruces y, en el bioma urbano, calles. Solo usa enteros: la misma semilla da el mismo mapa en cualquier dispositivo.
 - **Carreteras de un carril (26-dic).** Desde la versión 3 del generador, los caminos que corren juntos se unen en uno y las casillas sobrantes recuperan su terreno. La versión va en la partida guardada: las anteriores conservan su mapa.
+- **Carreteras enteras (2-ene).** En la versión 3, uno de cada cinco mapas tenía trozos de carretera que no llevaban a ningún sitio. Desde la versión 4 cada trozo se une a la red más cercana o vuelve a ser terreno: 0 de 4.320 mapas probados, en los seis tamaños y los nueve biomas.
 - Las dos mitades son iguales, en espejo o giradas 180°. Todas las ciudades de salida quedan unidas por tierra.
 - «Mapa al azar» sortea semilla, tamaño (entre los que admiten la modalidad), bioma y clima, y también cuántas poblaciones hay y qué producen. «Fijar» conserva tamaño, bioma o clima; se marca solo al elegir uno a mano.
 - Es el escenario 6 (`WORLD_SCENARIO_ID`). Se guarda con `map_geography_version` 2, la semilla y el bioma, y tiene código de mapa. Los mapas por semilla y por bioma de antes no cambian. El editor de comunidad conserva sus tres tamaños.

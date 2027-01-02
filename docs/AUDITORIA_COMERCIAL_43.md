@@ -60,7 +60,7 @@ Lista AW-01 a AW-30 de `GAME_DESIGN.md`. ✔ resuelta y con prueba automática; 
 | 07 Unidades inútiles | ✔ | Tres infanterías retiradas; tabla de fuerte y débil al comprar |
 | 08 Una estrategia domina | ◐ | La IA ya guarda para tanques. Falta medir con personas |
 | 09 Comandantes rotos | ◐ | Los ocho entre 45 % y 56 % de puntos en 448 partidas entre ordenadores. Falta medir con personas |
-| 10 Ventaja del que empieza | ✔ | En duelo: 3 órdenes al empezar y 300 créditos a quien responde; 50 % en 90 duelos. Por equipos (24 puntos en juego) empezar no da ventaja: 9 de 24 puntos. Todos contra todos: entre 22 % y 26 % por puesto en 18 partidas |
+| 10 Ventaja del que empieza | ✔ | En duelo: 3 órdenes al empezar y 300 créditos a quien responde; 50 % en 90 duelos. En 2 contra 2, quien empieza obtiene el 51 % en 64 partidas. Todos contra todos con cuatro: entre 24 % y 25 % de la riqueza por puesto en 40 partidas |
 | 11 Bola de nieve | ◐ | Los poderes y la captura por turnos la frenan; sin medir aparte |
 | 12 Puntuación explotable | ✔ | Las misiones no se puntúan: se ganan o no |
 | 13 Tutorial restrictivo | ✔ | Academia de ocho lecciones en 3D, optativa |
@@ -103,13 +103,13 @@ Esta revisión no es asesoría legal. Antes de vender conviene que la vea un pro
 
 | Requisito | Situación |
 | --- | --- |
-| Android 16 (API 36) para juegos nuevos | Compilado con la versión actual y Godot 4.3, sin cambiar de motor ([compilación](https://github.com/edwinrodri12/Tarvoka/actions/runs/53262990650)). Se abre en un emulador de Android 16. Falta probarlo en un teléfono |
+| Android 16 (API 36) para juegos nuevos | Compilado con la versión actual y Godot 4.3, sin cambiar de motor ([compilación](https://github.com/edwinrodri12/Tarvoka/actions/runs/53272725048)). En un emulador de Android 16 se abre y responde al toque. Falta probarlo en un teléfono |
 | Páginas de memoria de 16 KB | Bibliotecas recompiladas e incluidas en esa misma compilación. Falta probarlas en un equipo con páginas de 16 KB |
 | Formato AAB firmado con clave propia | El AAB ya se genera, con una clave de usar y tirar. Falta la clave definitiva, que debe crear y guardar Edwin |
 | Versión | Sigue en 0.1.0, código 1 |
 | Política de privacidad, seguridad de los datos y edad | Borradores en [FICHA_TIENDA_43.md](FICHA_TIENDA_43.md). El juego no recoge datos, pero pide el permiso de internet para el Wi-Fi |
 | Prueba cerrada | Las cuentas personales nuevas necesitan 12 probadores durante 14 días |
-| Ficha | Textos en español e inglés en [FICHA_TIENDA_43.md](FICHA_TIENDA_43.md). Hay borradores del icono y de la cabecera; faltan las capturas |
+| Ficha | Textos en español e inglés en [FICHA_TIENDA_43.md](FICHA_TIENDA_43.md). Hay borradores del icono, de la cabecera y de siete capturas por idioma |
 
 No ha hecho falta cambiar de motor. El APK normal que se entrega para probar sigue siendo el de siempre; el de Android 16 se instala aparte, al lado.
 
@@ -132,4 +132,4 @@ No ha hecho falta cambiar de motor. El APK normal que se entrega para probar sig
 1. Prueba en el S23: pausas al mover, batería, memoria, tamaños grandes y Wi-Fi entre dos teléfonos.
 2. Corregir lo que aparezca y repetir la medición.
 3. Pasar a la versión de Android 16.
-4. Capturas de la ficha, política de privacidad y prueba cerrada.
+4. Política de privacidad y prueba cerrada.
