@@ -7,7 +7,11 @@ class_name TarvokaUnitModels3D
 const ROLES := ["line","scout","apc","tank","mlrs","attack_heli","fighter","destroyer","aa_mobile","mobile_aa","ew_mobile","logistics_mobile","infantry_urban","infantry_defense","infantry_antitank","infantry_engineer","infantry_sniper","infantry_logistic","infantry_medic","infantry_commando","uav_recon","fpv","patrol","bomber","missile_boat","submarine","ucav","transport_heli","loitering"]
 const VisualStyle = preload("res://scripts/ui/VisualStyle.gd")
 const A08Art = preload("res://scripts/ui/A08BomberV1.gd")
-const A08Production = preload("res://scripts/ui/A08ProductionArt.gd")
+static var A08Production: GDScript:
+    get:
+        if A08Production == null:
+            A08Production = load("res://scripts/ui/A08ProductionArt.gd")
+        return A08Production
 const M02Art = preload("res://scripts/ui/M02MissileBoatV1.gd")
 const M06Art = preload("res://scripts/ui/M06SubmarineV1.gd")
 const A04Art = preload("res://scripts/ui/A04CombatDroneV1.gd")
@@ -16,7 +20,11 @@ const A03Art = preload("res://scripts/ui/A03LoiteringArtV1.gd")
 const TankSurface = preload("res://scripts/ui/TankSurface3D.gd")
 const TankRig = preload("res://scripts/ui/TankVisualRig3D.gd")
 const TankDamage = preload("res://scripts/ui/TankDamage3D.gd")
-const BastionDamage = preload("res://scripts/ui/BastionDamage3D.gd")
+static var BastionDamage: GDScript:
+    get:
+        if BastionDamage == null:
+            BastionDamage = load("res://scripts/ui/BastionDamage3D.gd")
+        return BastionDamage
 const BastionRig = preload("res://scripts/ui/BastionVisualRig3D.gd")
 const G11Art = preload("res://scripts/ui/G11Art3D.gd")
 const G11Rig = preload("res://scripts/ui/G11VisualRig3D.gd")
@@ -26,30 +34,98 @@ const G15EW = preload("res://scripts/ui/G15ElectronicWarfareV1.gd")
 const InfantryFamily = preload("res://scripts/ui/InfantryFamilyV1.gd")
 const InfantryFinishV2 = preload("res://scripts/ui/InfantrySculptFinishV2.gd")
 const GuardGripReview = preload("res://scripts/ui/InfantryGuardGripReview.gd")
-const InfantryVariantsV4 = preload("res://scripts/ui/InfantryVariantsV4.gd")
+static var InfantryVariantsV4: GDScript:
+    get:
+        if InfantryVariantsV4 == null:
+            InfantryVariantsV4 = load("res://scripts/ui/InfantryVariantsV4.gd")
+        return InfantryVariantsV4
 # Isolated art-review route. The shipped tactical models remain unchanged.
-const MedicStudioSculpt = preload("res://scripts/ui/MedicStudioSculptReview.gd")
-const MedicStudioKit = preload("res://scripts/ui/MedicStudioKitReview.gd")
-const LogisticStudioPack = preload("res://scripts/ui/LogisticStudioPackReview.gd")
+static var MedicStudioSculpt: GDScript:
+    get:
+        if MedicStudioSculpt == null:
+            MedicStudioSculpt = load("res://scripts/ui/MedicStudioSculptReview.gd")
+        return MedicStudioSculpt
+static var MedicStudioKit: GDScript:
+    get:
+        if MedicStudioKit == null:
+            MedicStudioKit = load("res://scripts/ui/MedicStudioKitReview.gd")
+        return MedicStudioKit
+static var LogisticStudioPack: GDScript:
+    get:
+        if LogisticStudioPack == null:
+            LogisticStudioPack = load("res://scripts/ui/LogisticStudioPackReview.gd")
+        return LogisticStudioPack
 const MEDIC_STUDIO_PREVIEW := "tarvoka_medic_studio_preview_v74"
 const LOGISTIC_STUDIO_PREVIEW := "tarvoka_logistic_studio_preview_v94"
-const SniperStudioSculpt = preload("res://scripts/ui/SniperStudioSculptReview.gd")
-const SniperStudioKit = preload("res://scripts/ui/SniperStudioKitReview.gd")
+static var SniperStudioSculpt: GDScript:
+    get:
+        if SniperStudioSculpt == null:
+            SniperStudioSculpt = load("res://scripts/ui/SniperStudioSculptReview.gd")
+        return SniperStudioSculpt
+static var SniperStudioKit: GDScript:
+    get:
+        if SniperStudioKit == null:
+            SniperStudioKit = load("res://scripts/ui/SniperStudioKitReview.gd")
+        return SniperStudioKit
 const SNIPER_STUDIO_PREVIEW := "tarvoka_sniper_studio_preview_v97"
-const InfantryEngineerV5 = preload("res://scripts/ui/InfantryEngineerSilhouetteV5.gd")
+static var InfantryEngineerV5: GDScript:
+    get:
+        if InfantryEngineerV5 == null:
+            InfantryEngineerV5 = load("res://scripts/ui/InfantryEngineerSilhouetteV5.gd")
+        return InfantryEngineerV5
 const InfantryEngineerV6 = preload("res://scripts/ui/InfantryEngineerFinishV6.gd")
-const InfantryEngineerV7 = preload("res://scripts/ui/InfantryEngineerCompletenessV7.gd")
-const InfantryEngineerV8 = preload("res://scripts/ui/InfantryEngineerPremiumV8.gd")
+static var InfantryEngineerV7: GDScript:
+    get:
+        if InfantryEngineerV7 == null:
+            InfantryEngineerV7 = load("res://scripts/ui/InfantryEngineerCompletenessV7.gd")
+        return InfantryEngineerV7
+static var InfantryEngineerV8: GDScript:
+    get:
+        if InfantryEngineerV8 == null:
+            InfantryEngineerV8 = load("res://scripts/ui/InfantryEngineerPremiumV8.gd")
+        return InfantryEngineerV8
 const InfantryEngineerV9 = preload("res://scripts/ui/InfantryEngineerFinishV9.gd")
-const InfantryEngineerV10 = preload("res://scripts/ui/InfantryEngineerAnatomyV10.gd")
-const InfantryEngineerV11 = preload("res://scripts/ui/InfantryEngineerMechanicsV11.gd")
-const InfantryEngineerV12 = preload("res://scripts/ui/InfantryEngineerDorsalV12.gd")
-const InfantryEngineerV13 = preload("res://scripts/ui/InfantryEngineerSmoothV13.gd")
-const InfantryEngineerV14 = preload("res://scripts/ui/InfantryEngineerContourV14.gd")
-const InfantryEngineerV15 = preload("res://scripts/ui/InfantryEngineerGearV15.gd")
-const InfantryEngineerV16 = preload("res://scripts/ui/InfantryEngineerSilhouetteV16.gd")
+static var InfantryEngineerV10: GDScript:
+    get:
+        if InfantryEngineerV10 == null:
+            InfantryEngineerV10 = load("res://scripts/ui/InfantryEngineerAnatomyV10.gd")
+        return InfantryEngineerV10
+static var InfantryEngineerV11: GDScript:
+    get:
+        if InfantryEngineerV11 == null:
+            InfantryEngineerV11 = load("res://scripts/ui/InfantryEngineerMechanicsV11.gd")
+        return InfantryEngineerV11
+static var InfantryEngineerV12: GDScript:
+    get:
+        if InfantryEngineerV12 == null:
+            InfantryEngineerV12 = load("res://scripts/ui/InfantryEngineerDorsalV12.gd")
+        return InfantryEngineerV12
+static var InfantryEngineerV13: GDScript:
+    get:
+        if InfantryEngineerV13 == null:
+            InfantryEngineerV13 = load("res://scripts/ui/InfantryEngineerSmoothV13.gd")
+        return InfantryEngineerV13
+static var InfantryEngineerV14: GDScript:
+    get:
+        if InfantryEngineerV14 == null:
+            InfantryEngineerV14 = load("res://scripts/ui/InfantryEngineerContourV14.gd")
+        return InfantryEngineerV14
+static var InfantryEngineerV15: GDScript:
+    get:
+        if InfantryEngineerV15 == null:
+            InfantryEngineerV15 = load("res://scripts/ui/InfantryEngineerGearV15.gd")
+        return InfantryEngineerV15
+static var InfantryEngineerV16: GDScript:
+    get:
+        if InfantryEngineerV16 == null:
+            InfantryEngineerV16 = load("res://scripts/ui/InfantryEngineerSilhouetteV16.gd")
+        return InfantryEngineerV16
 const InfantryEngineerV17 = preload("res://scripts/ui/InfantryEngineerOuterArmorV17.gd")
-const EngineerLod8Accessory = preload("res://scripts/ui/InfantryEngineerLod8AccessoryReview.gd")
+static var EngineerLod8Accessory: GDScript:
+    get:
+        if EngineerLod8Accessory == null:
+            EngineerLod8Accessory = load("res://scripts/ui/InfantryEngineerLod8AccessoryReview.gd")
+        return EngineerLod8Accessory
 const G16LogisticsV1 = preload("res://scripts/ui/G16ArmoredLogisticsV1.gd")
 const G16ExteriorV2 = preload("res://scripts/ui/G16LogisticsExteriorV2.gd")
 const G16MechanicsV3 = preload("res://scripts/ui/G16LogisticsMechanicsDamageV3.gd")
@@ -58,143 +134,659 @@ const G16MaterialsV5 = preload("res://scripts/ui/G16PremiumMaterialsDamageV5.gd"
 const G16ServiceV6 = preload("res://scripts/ui/G16DeployableSupplyHardwareV6.gd")
 const A01Recon = preload("res://scripts/ui/A01ReconDroneV1.gd")
 const A02Art = preload("res://scripts/ui/A02FpvArtV1.gd")
-const A01Finish = preload("res://scripts/ui/A01ReconFinishV2.gd")
-const A01HardwareV3 = preload("res://scripts/ui/A01ReconFinishV3.gd")
-const A01AirfoilV4 = preload("res://scripts/ui/A01ReconAirfoilV4.gd")
-const A01TailV5 = preload("res://scripts/ui/A01ReconTailV5.gd")
-const A01DamageV6 = preload("res://scripts/ui/A01ReconDamageV6.gd")
-const A01WingletV8 = preload("res://scripts/ui/A01ReconWingletV8.gd")
-const A01WingletV9 = preload("res://scripts/ui/A01ReconWingletV9.gd")
-const A01NoseOpticsV10 = preload("res://scripts/ui/A01ReconNoseOpticsV10.gd")
-const A01AirframeV11 = preload("res://scripts/ui/A01ReconAirframeV11.gd")
-const A01WingRootV12 = preload("res://scripts/ui/A01ReconWingRootV12.gd")
-const A01TailOpticsV13 = preload("res://scripts/ui/A01ReconTailOpticsV13.gd")
-const A01DamageFinishV14 = preload("res://scripts/ui/A01ReconDamageFinishV14.gd")
-const G15SculptV2 = preload("res://scripts/ui/G15ChassisAndMastFinishV2.gd")
-const G15ShellV3 = preload("res://scripts/ui/G15ShelterCabFinishV3.gd")
+static var A01Finish: GDScript:
+    get:
+        if A01Finish == null:
+            A01Finish = load("res://scripts/ui/A01ReconFinishV2.gd")
+        return A01Finish
+static var A01HardwareV3: GDScript:
+    get:
+        if A01HardwareV3 == null:
+            A01HardwareV3 = load("res://scripts/ui/A01ReconFinishV3.gd")
+        return A01HardwareV3
+static var A01AirfoilV4: GDScript:
+    get:
+        if A01AirfoilV4 == null:
+            A01AirfoilV4 = load("res://scripts/ui/A01ReconAirfoilV4.gd")
+        return A01AirfoilV4
+static var A01TailV5: GDScript:
+    get:
+        if A01TailV5 == null:
+            A01TailV5 = load("res://scripts/ui/A01ReconTailV5.gd")
+        return A01TailV5
+static var A01DamageV6: GDScript:
+    get:
+        if A01DamageV6 == null:
+            A01DamageV6 = load("res://scripts/ui/A01ReconDamageV6.gd")
+        return A01DamageV6
+static var A01WingletV8: GDScript:
+    get:
+        if A01WingletV8 == null:
+            A01WingletV8 = load("res://scripts/ui/A01ReconWingletV8.gd")
+        return A01WingletV8
+static var A01WingletV9: GDScript:
+    get:
+        if A01WingletV9 == null:
+            A01WingletV9 = load("res://scripts/ui/A01ReconWingletV9.gd")
+        return A01WingletV9
+static var A01NoseOpticsV10: GDScript:
+    get:
+        if A01NoseOpticsV10 == null:
+            A01NoseOpticsV10 = load("res://scripts/ui/A01ReconNoseOpticsV10.gd")
+        return A01NoseOpticsV10
+static var A01AirframeV11: GDScript:
+    get:
+        if A01AirframeV11 == null:
+            A01AirframeV11 = load("res://scripts/ui/A01ReconAirframeV11.gd")
+        return A01AirframeV11
+static var A01WingRootV12: GDScript:
+    get:
+        if A01WingRootV12 == null:
+            A01WingRootV12 = load("res://scripts/ui/A01ReconWingRootV12.gd")
+        return A01WingRootV12
+static var A01TailOpticsV13: GDScript:
+    get:
+        if A01TailOpticsV13 == null:
+            A01TailOpticsV13 = load("res://scripts/ui/A01ReconTailOpticsV13.gd")
+        return A01TailOpticsV13
+static var A01DamageFinishV14: GDScript:
+    get:
+        if A01DamageFinishV14 == null:
+            A01DamageFinishV14 = load("res://scripts/ui/A01ReconDamageFinishV14.gd")
+        return A01DamageFinishV14
+static var G15SculptV2: GDScript:
+    get:
+        if G15SculptV2 == null:
+            G15SculptV2 = load("res://scripts/ui/G15ChassisAndMastFinishV2.gd")
+        return G15SculptV2
+static var G15ShellV3: GDScript:
+    get:
+        if G15ShellV3 == null:
+            G15ShellV3 = load("res://scripts/ui/G15ShelterCabFinishV3.gd")
+        return G15ShellV3
 const G15AntennaV4 = preload("res://scripts/ui/G15AntennaMechanicsV4.gd")
 const G15FinishDamageV5 = preload("res://scripts/ui/G15AntennaFinishDamageV5.gd")
-const G15ExteriorV6 = preload("res://scripts/ui/G15ArmoredExteriorV6.gd")
-const G15MechanicalV7 = preload("res://scripts/ui/G15MechanicalExteriorV7.gd")
-const G15ContinuityV8 = preload("res://scripts/ui/G15ContinuitySuspensionV8.gd")
-const G15SurfaceV9 = preload("res://scripts/ui/G15ProductionSurfaceV9.gd")
-const G15OpticalV10 = preload("res://scripts/ui/G15OpticalGlazingV10.gd")
-const G15DetailV11 = preload("res://scripts/ui/G15Detail360V11.gd")
-const G13DetailV2 = preload("res://scripts/ui/G13DetailV2.gd")
-const G13UndercarriageV6 = preload("res://scripts/ui/G13UndercarriageV6.gd")
-const G13SurfaceV8 = preload("res://scripts/ui/G13SurfaceFinishV8.gd")
-const G13SilhouetteV10 = preload("res://scripts/ui/G13SilhouetteV10.gd")
-const G13CabRearV11 = preload("res://scripts/ui/G13CabRearFinishV11.gd")
-const G13BodyFinishV11 = preload("res://scripts/ui/G13BodyFinishV11.gd")
-const G13MechanicalV12 = preload("res://scripts/ui/G13MechanicalFinishV12.gd")
-const G13SurfaceV13 = preload("res://scripts/ui/G13SurfaceFinishV13.gd")
-const G13SensorsV14 = preload("res://scripts/ui/G13SensorSculptV14.gd")
-const G13TurretV15 = preload("res://scripts/ui/G13TurretFinishV15.gd")
-const G13BatchesV16 = preload("res://scripts/ui/G13StaticBatchV16.gd")
-const G13CannonV18 = preload("res://scripts/ui/G13AutocannonSculptV18.gd")
-const G13JointV19 = preload("res://scripts/ui/G13GunTrunnionV19.gd")
-const G13ArmorV20 = preload("res://scripts/ui/G13TurretArmorV20.gd")
-const G13SidesV21 = preload("res://scripts/ui/G13SideArmorV21.gd")
-const G13UndersideV22 = preload("res://scripts/ui/G13UnderbodyAuditV22.gd")
-const G13FrontV23 = preload("res://scripts/ui/G13FrontLightingV23.gd")
-const G13IntakeV24 = preload("res://scripts/ui/G13ArmoredIntakeV24.gd")
-const G13TacticalV25 = preload("res://scripts/ui/G13TacticalSilhouetteV25.gd")
-const G13ArmorV26 = preload("res://scripts/ui/G13TacticalArmorV26.gd")
-const G13RadarV27 = preload("res://scripts/ui/G13ElevatedRadarV27.gd")
-const G13DeckV28 = preload("res://scripts/ui/G13RadarDeckMountV28.gd")
-const G13FoldV29 = preload("res://scripts/ui/G13FoldingRadarV29.gd")
-const G13StowageV30 = preload("res://scripts/ui/G13RadarStowageV30.gd")
-const G13GunMountV31 = preload("res://scripts/ui/G13GunMountFinishV31.gd")
-const G13FactionV32 = preload("res://scripts/ui/G13FactionMountFinishV32.gd")
-const G13ChassisV33 = preload("res://scripts/ui/G13ChassisFinishV33.gd")
-const G13ClosureV34 = preload("res://scripts/ui/G13BodyClosureV34.gd")
-const G13RearV35 = preload("res://scripts/ui/G13RearServiceFinishV35.gd")
-const G13ProportionsV36 = preload("res://scripts/ui/G13ProportionFinishV36.gd")
-const G13RoofRadarV37 = preload("res://scripts/ui/G13RoofRadarFinishV37.gd")
-const G13JoineryV38 = preload("res://scripts/ui/G13BodyJoineryV38.gd")
-const G13UndersealV39 = preload("res://scripts/ui/G13UndersealFinishV39.gd")
-const G13SilhouetteV40 = preload("res://scripts/ui/G13SilhouetteFinishV40.gd")
-const G13ContourV41 = preload("res://scripts/ui/G13ContourPolishV41.gd")
-const G13ArcEndsV42 = preload("res://scripts/ui/G13ArcTerminationV42.gd")
-const G13ExteriorV44 = preload("res://scripts/ui/G13ExteriorFinishV44.gd")
-const G13CabV45 = preload("res://scripts/ui/G13CabServiceFinishV45.gd")
-const G13WheelV46 = preload("res://scripts/ui/G13WheelMachiningV46.gd")
-const G13SurfaceV47 = preload("res://scripts/ui/G13MaterialFinishV47.gd")
-const G13SculptV48 = preload("res://scripts/ui/G13SculptFinishV48.gd")
-const G13SeamsV49 = preload("res://scripts/ui/G13SeamlessSilhouetteV49.gd")
-const G13GlazingV50 = preload("res://scripts/ui/G13GlazingFitV50.gd")
-const G13RoofV51 = preload("res://scripts/ui/G13CabRoofIntegrationV51.gd")
-const G13RoofRailsV52 = preload("res://scripts/ui/G13RoofShoulderFitV52.gd")
-const G13RealismV53 = preload("res://scripts/ui/G13MaterialRealismV53.gd")
-const G13RubberV54 = preload("res://scripts/ui/G13RubberSculptV54.gd")
-const G13MicroV55 = preload("res://scripts/ui/G13ExteriorMicrofinishV55.gd")
-const G13JointV56 = preload("res://scripts/ui/G13MechanicalJointFinishV56.gd")
-const G13VisibleV57 = preload("res://scripts/ui/G13TacticalMountReadabilityV57.gd")
-const G13VisibleV58 = preload("res://scripts/ui/G13IsometricMechanicalFinishV58.gd")
-const G13PremiumV59 = preload("res://scripts/ui/G13PremiumSurfaceV59.gd")
-const G13TreadV60 = preload("res://scripts/ui/G13ContinuousTreadV60.gd")
-const G13WheelArmorV61 = preload("res://scripts/ui/G13ProductionWheelArmorV61.gd")
-const G13GlassV62 = preload("res://scripts/ui/G13OpticalGlazingV62.gd")
-const G13FactionV63 = preload("res://scripts/ui/G13FactionReadabilityV63.gd")
-const G13EdgesV64 = preload("res://scripts/ui/G13ArmorEdgeFinishV64.gd")
-const G13RingV65 = preload("res://scripts/ui/G13TurretRingFinishV65.gd")
-const G13MountV66 = preload("res://scripts/ui/G13CannonMountFinishV66.gd")
-const G13FeedV67 = preload("res://scripts/ui/G13BreechFeedFinishV67.gd")
-const G13EjectorV68 = preload("res://scripts/ui/G13EjectionMechanicsV68.gd")
-const G13MuzzleV69 = preload("res://scripts/ui/G13MuzzleMountFinishV69.gd")
+static var G15ExteriorV6: GDScript:
+    get:
+        if G15ExteriorV6 == null:
+            G15ExteriorV6 = load("res://scripts/ui/G15ArmoredExteriorV6.gd")
+        return G15ExteriorV6
+static var G15MechanicalV7: GDScript:
+    get:
+        if G15MechanicalV7 == null:
+            G15MechanicalV7 = load("res://scripts/ui/G15MechanicalExteriorV7.gd")
+        return G15MechanicalV7
+static var G15ContinuityV8: GDScript:
+    get:
+        if G15ContinuityV8 == null:
+            G15ContinuityV8 = load("res://scripts/ui/G15ContinuitySuspensionV8.gd")
+        return G15ContinuityV8
+static var G15SurfaceV9: GDScript:
+    get:
+        if G15SurfaceV9 == null:
+            G15SurfaceV9 = load("res://scripts/ui/G15ProductionSurfaceV9.gd")
+        return G15SurfaceV9
+static var G15OpticalV10: GDScript:
+    get:
+        if G15OpticalV10 == null:
+            G15OpticalV10 = load("res://scripts/ui/G15OpticalGlazingV10.gd")
+        return G15OpticalV10
+static var G15DetailV11: GDScript:
+    get:
+        if G15DetailV11 == null:
+            G15DetailV11 = load("res://scripts/ui/G15Detail360V11.gd")
+        return G15DetailV11
+static var G13DetailV2: GDScript:
+    get:
+        if G13DetailV2 == null:
+            G13DetailV2 = load("res://scripts/ui/G13DetailV2.gd")
+        return G13DetailV2
+static var G13UndercarriageV6: GDScript:
+    get:
+        if G13UndercarriageV6 == null:
+            G13UndercarriageV6 = load("res://scripts/ui/G13UndercarriageV6.gd")
+        return G13UndercarriageV6
+static var G13SurfaceV8: GDScript:
+    get:
+        if G13SurfaceV8 == null:
+            G13SurfaceV8 = load("res://scripts/ui/G13SurfaceFinishV8.gd")
+        return G13SurfaceV8
+static var G13SilhouetteV10: GDScript:
+    get:
+        if G13SilhouetteV10 == null:
+            G13SilhouetteV10 = load("res://scripts/ui/G13SilhouetteV10.gd")
+        return G13SilhouetteV10
+static var G13CabRearV11: GDScript:
+    get:
+        if G13CabRearV11 == null:
+            G13CabRearV11 = load("res://scripts/ui/G13CabRearFinishV11.gd")
+        return G13CabRearV11
+static var G13BodyFinishV11: GDScript:
+    get:
+        if G13BodyFinishV11 == null:
+            G13BodyFinishV11 = load("res://scripts/ui/G13BodyFinishV11.gd")
+        return G13BodyFinishV11
+static var G13MechanicalV12: GDScript:
+    get:
+        if G13MechanicalV12 == null:
+            G13MechanicalV12 = load("res://scripts/ui/G13MechanicalFinishV12.gd")
+        return G13MechanicalV12
+static var G13SurfaceV13: GDScript:
+    get:
+        if G13SurfaceV13 == null:
+            G13SurfaceV13 = load("res://scripts/ui/G13SurfaceFinishV13.gd")
+        return G13SurfaceV13
+static var G13SensorsV14: GDScript:
+    get:
+        if G13SensorsV14 == null:
+            G13SensorsV14 = load("res://scripts/ui/G13SensorSculptV14.gd")
+        return G13SensorsV14
+static var G13TurretV15: GDScript:
+    get:
+        if G13TurretV15 == null:
+            G13TurretV15 = load("res://scripts/ui/G13TurretFinishV15.gd")
+        return G13TurretV15
+static var G13BatchesV16: GDScript:
+    get:
+        if G13BatchesV16 == null:
+            G13BatchesV16 = load("res://scripts/ui/G13StaticBatchV16.gd")
+        return G13BatchesV16
+static var G13CannonV18: GDScript:
+    get:
+        if G13CannonV18 == null:
+            G13CannonV18 = load("res://scripts/ui/G13AutocannonSculptV18.gd")
+        return G13CannonV18
+static var G13JointV19: GDScript:
+    get:
+        if G13JointV19 == null:
+            G13JointV19 = load("res://scripts/ui/G13GunTrunnionV19.gd")
+        return G13JointV19
+static var G13ArmorV20: GDScript:
+    get:
+        if G13ArmorV20 == null:
+            G13ArmorV20 = load("res://scripts/ui/G13TurretArmorV20.gd")
+        return G13ArmorV20
+static var G13SidesV21: GDScript:
+    get:
+        if G13SidesV21 == null:
+            G13SidesV21 = load("res://scripts/ui/G13SideArmorV21.gd")
+        return G13SidesV21
+static var G13UndersideV22: GDScript:
+    get:
+        if G13UndersideV22 == null:
+            G13UndersideV22 = load("res://scripts/ui/G13UnderbodyAuditV22.gd")
+        return G13UndersideV22
+static var G13FrontV23: GDScript:
+    get:
+        if G13FrontV23 == null:
+            G13FrontV23 = load("res://scripts/ui/G13FrontLightingV23.gd")
+        return G13FrontV23
+static var G13IntakeV24: GDScript:
+    get:
+        if G13IntakeV24 == null:
+            G13IntakeV24 = load("res://scripts/ui/G13ArmoredIntakeV24.gd")
+        return G13IntakeV24
+static var G13TacticalV25: GDScript:
+    get:
+        if G13TacticalV25 == null:
+            G13TacticalV25 = load("res://scripts/ui/G13TacticalSilhouetteV25.gd")
+        return G13TacticalV25
+static var G13ArmorV26: GDScript:
+    get:
+        if G13ArmorV26 == null:
+            G13ArmorV26 = load("res://scripts/ui/G13TacticalArmorV26.gd")
+        return G13ArmorV26
+static var G13RadarV27: GDScript:
+    get:
+        if G13RadarV27 == null:
+            G13RadarV27 = load("res://scripts/ui/G13ElevatedRadarV27.gd")
+        return G13RadarV27
+static var G13DeckV28: GDScript:
+    get:
+        if G13DeckV28 == null:
+            G13DeckV28 = load("res://scripts/ui/G13RadarDeckMountV28.gd")
+        return G13DeckV28
+static var G13FoldV29: GDScript:
+    get:
+        if G13FoldV29 == null:
+            G13FoldV29 = load("res://scripts/ui/G13FoldingRadarV29.gd")
+        return G13FoldV29
+static var G13StowageV30: GDScript:
+    get:
+        if G13StowageV30 == null:
+            G13StowageV30 = load("res://scripts/ui/G13RadarStowageV30.gd")
+        return G13StowageV30
+static var G13GunMountV31: GDScript:
+    get:
+        if G13GunMountV31 == null:
+            G13GunMountV31 = load("res://scripts/ui/G13GunMountFinishV31.gd")
+        return G13GunMountV31
+static var G13FactionV32: GDScript:
+    get:
+        if G13FactionV32 == null:
+            G13FactionV32 = load("res://scripts/ui/G13FactionMountFinishV32.gd")
+        return G13FactionV32
+static var G13ChassisV33: GDScript:
+    get:
+        if G13ChassisV33 == null:
+            G13ChassisV33 = load("res://scripts/ui/G13ChassisFinishV33.gd")
+        return G13ChassisV33
+static var G13ClosureV34: GDScript:
+    get:
+        if G13ClosureV34 == null:
+            G13ClosureV34 = load("res://scripts/ui/G13BodyClosureV34.gd")
+        return G13ClosureV34
+static var G13RearV35: GDScript:
+    get:
+        if G13RearV35 == null:
+            G13RearV35 = load("res://scripts/ui/G13RearServiceFinishV35.gd")
+        return G13RearV35
+static var G13ProportionsV36: GDScript:
+    get:
+        if G13ProportionsV36 == null:
+            G13ProportionsV36 = load("res://scripts/ui/G13ProportionFinishV36.gd")
+        return G13ProportionsV36
+static var G13RoofRadarV37: GDScript:
+    get:
+        if G13RoofRadarV37 == null:
+            G13RoofRadarV37 = load("res://scripts/ui/G13RoofRadarFinishV37.gd")
+        return G13RoofRadarV37
+static var G13JoineryV38: GDScript:
+    get:
+        if G13JoineryV38 == null:
+            G13JoineryV38 = load("res://scripts/ui/G13BodyJoineryV38.gd")
+        return G13JoineryV38
+static var G13UndersealV39: GDScript:
+    get:
+        if G13UndersealV39 == null:
+            G13UndersealV39 = load("res://scripts/ui/G13UndersealFinishV39.gd")
+        return G13UndersealV39
+static var G13SilhouetteV40: GDScript:
+    get:
+        if G13SilhouetteV40 == null:
+            G13SilhouetteV40 = load("res://scripts/ui/G13SilhouetteFinishV40.gd")
+        return G13SilhouetteV40
+static var G13ContourV41: GDScript:
+    get:
+        if G13ContourV41 == null:
+            G13ContourV41 = load("res://scripts/ui/G13ContourPolishV41.gd")
+        return G13ContourV41
+static var G13ArcEndsV42: GDScript:
+    get:
+        if G13ArcEndsV42 == null:
+            G13ArcEndsV42 = load("res://scripts/ui/G13ArcTerminationV42.gd")
+        return G13ArcEndsV42
+static var G13ExteriorV44: GDScript:
+    get:
+        if G13ExteriorV44 == null:
+            G13ExteriorV44 = load("res://scripts/ui/G13ExteriorFinishV44.gd")
+        return G13ExteriorV44
+static var G13CabV45: GDScript:
+    get:
+        if G13CabV45 == null:
+            G13CabV45 = load("res://scripts/ui/G13CabServiceFinishV45.gd")
+        return G13CabV45
+static var G13WheelV46: GDScript:
+    get:
+        if G13WheelV46 == null:
+            G13WheelV46 = load("res://scripts/ui/G13WheelMachiningV46.gd")
+        return G13WheelV46
+static var G13SurfaceV47: GDScript:
+    get:
+        if G13SurfaceV47 == null:
+            G13SurfaceV47 = load("res://scripts/ui/G13MaterialFinishV47.gd")
+        return G13SurfaceV47
+static var G13SculptV48: GDScript:
+    get:
+        if G13SculptV48 == null:
+            G13SculptV48 = load("res://scripts/ui/G13SculptFinishV48.gd")
+        return G13SculptV48
+static var G13SeamsV49: GDScript:
+    get:
+        if G13SeamsV49 == null:
+            G13SeamsV49 = load("res://scripts/ui/G13SeamlessSilhouetteV49.gd")
+        return G13SeamsV49
+static var G13GlazingV50: GDScript:
+    get:
+        if G13GlazingV50 == null:
+            G13GlazingV50 = load("res://scripts/ui/G13GlazingFitV50.gd")
+        return G13GlazingV50
+static var G13RoofV51: GDScript:
+    get:
+        if G13RoofV51 == null:
+            G13RoofV51 = load("res://scripts/ui/G13CabRoofIntegrationV51.gd")
+        return G13RoofV51
+static var G13RoofRailsV52: GDScript:
+    get:
+        if G13RoofRailsV52 == null:
+            G13RoofRailsV52 = load("res://scripts/ui/G13RoofShoulderFitV52.gd")
+        return G13RoofRailsV52
+static var G13RealismV53: GDScript:
+    get:
+        if G13RealismV53 == null:
+            G13RealismV53 = load("res://scripts/ui/G13MaterialRealismV53.gd")
+        return G13RealismV53
+static var G13RubberV54: GDScript:
+    get:
+        if G13RubberV54 == null:
+            G13RubberV54 = load("res://scripts/ui/G13RubberSculptV54.gd")
+        return G13RubberV54
+static var G13MicroV55: GDScript:
+    get:
+        if G13MicroV55 == null:
+            G13MicroV55 = load("res://scripts/ui/G13ExteriorMicrofinishV55.gd")
+        return G13MicroV55
+static var G13JointV56: GDScript:
+    get:
+        if G13JointV56 == null:
+            G13JointV56 = load("res://scripts/ui/G13MechanicalJointFinishV56.gd")
+        return G13JointV56
+static var G13VisibleV57: GDScript:
+    get:
+        if G13VisibleV57 == null:
+            G13VisibleV57 = load("res://scripts/ui/G13TacticalMountReadabilityV57.gd")
+        return G13VisibleV57
+static var G13VisibleV58: GDScript:
+    get:
+        if G13VisibleV58 == null:
+            G13VisibleV58 = load("res://scripts/ui/G13IsometricMechanicalFinishV58.gd")
+        return G13VisibleV58
+static var G13PremiumV59: GDScript:
+    get:
+        if G13PremiumV59 == null:
+            G13PremiumV59 = load("res://scripts/ui/G13PremiumSurfaceV59.gd")
+        return G13PremiumV59
+static var G13TreadV60: GDScript:
+    get:
+        if G13TreadV60 == null:
+            G13TreadV60 = load("res://scripts/ui/G13ContinuousTreadV60.gd")
+        return G13TreadV60
+static var G13WheelArmorV61: GDScript:
+    get:
+        if G13WheelArmorV61 == null:
+            G13WheelArmorV61 = load("res://scripts/ui/G13ProductionWheelArmorV61.gd")
+        return G13WheelArmorV61
+static var G13GlassV62: GDScript:
+    get:
+        if G13GlassV62 == null:
+            G13GlassV62 = load("res://scripts/ui/G13OpticalGlazingV62.gd")
+        return G13GlassV62
+static var G13FactionV63: GDScript:
+    get:
+        if G13FactionV63 == null:
+            G13FactionV63 = load("res://scripts/ui/G13FactionReadabilityV63.gd")
+        return G13FactionV63
+static var G13EdgesV64: GDScript:
+    get:
+        if G13EdgesV64 == null:
+            G13EdgesV64 = load("res://scripts/ui/G13ArmorEdgeFinishV64.gd")
+        return G13EdgesV64
+static var G13RingV65: GDScript:
+    get:
+        if G13RingV65 == null:
+            G13RingV65 = load("res://scripts/ui/G13TurretRingFinishV65.gd")
+        return G13RingV65
+static var G13MountV66: GDScript:
+    get:
+        if G13MountV66 == null:
+            G13MountV66 = load("res://scripts/ui/G13CannonMountFinishV66.gd")
+        return G13MountV66
+static var G13FeedV67: GDScript:
+    get:
+        if G13FeedV67 == null:
+            G13FeedV67 = load("res://scripts/ui/G13BreechFeedFinishV67.gd")
+        return G13FeedV67
+static var G13EjectorV68: GDScript:
+    get:
+        if G13EjectorV68 == null:
+            G13EjectorV68 = load("res://scripts/ui/G13EjectionMechanicsV68.gd")
+        return G13EjectorV68
+static var G13MuzzleV69: GDScript:
+    get:
+        if G13MuzzleV69 == null:
+            G13MuzzleV69 = load("res://scripts/ui/G13MuzzleMountFinishV69.gd")
+        return G13MuzzleV69
 const G13LODPolicyV17 = preload("res://scripts/ui/G13LODPolicyV17.gd")
 const AttackHelicopterV1 = preload("res://scripts/ui/AttackHelicopterV1.gd")
-const AttackHelicopterCabinV2 = preload("res://scripts/ui/AttackHelicopterCabinV2.gd")
-const AttackHelicopterRotorV3 = preload("res://scripts/ui/AttackHelicopterRotorV3.gd")
-const AttackHelicopterEnginesV4 = preload("res://scripts/ui/AttackHelicopterEnginesV4.gd")
-const AttackHelicopterLandingV5 = preload("res://scripts/ui/AttackHelicopterLandingV5.gd")
-const AttackHelicopterLandingFinishV6 = preload("res://scripts/ui/AttackHelicopterLandingFinishV6.gd")
-const AttackHelicopterReadabilityV7 = preload("res://scripts/ui/AttackHelicopterReadabilityV7.gd")
-const AttackHelicopterSilhouetteV8 = preload("res://scripts/ui/AttackHelicopterSilhouetteV8.gd")
-const AttackHelicopterFinishV10 = preload("res://scripts/ui/AttackHelicopterFinishV10.gd")
-const AttackHelicopterTailV11 = preload("res://scripts/ui/AttackHelicopterTailV11.gd")
-const AttackHelicopterNoseV12 = preload("res://scripts/ui/AttackHelicopterNoseV12.gd")
-const AttackHelicopterDamageV13 = preload("res://scripts/ui/AttackHelicopterDamageV13.gd")
-const AttackHelicopterFactionV14 = preload("res://scripts/ui/AttackHelicopterFactionV14.gd")
-const AttackHelicopterCombatFXV14 = preload("res://scripts/ui/AttackHelicopterCombatFXV14.gd")
-const AttackHelicopterRotorMountV145 = preload("res://scripts/ui/AttackHelicopterRotorMountV145.gd")
-const AttackHelicopterRotorDampersV146 = preload("res://scripts/ui/AttackHelicopterRotorDampersV146.gd")
-const AttackHelicopterDamperFinishV147 = preload("res://scripts/ui/AttackHelicopterDamperFinishV147.gd")
-const AttackHelicopterPitchHingesV148 = preload("res://scripts/ui/AttackHelicopterPitchHingesV148.gd")
-const AttackHelicopterRotorAnchorsV149 = preload("res://scripts/ui/AttackHelicopterRotorAnchorsV149.gd")
-const AttackHelicopterRotorContactV1410 = preload("res://scripts/ui/AttackHelicopterRotorContactV1410.gd")
-const AttackHelicopterBladeRootsV1411 = preload("res://scripts/ui/AttackHelicopterBladeRootsV1411.gd")
-const AttackHelicopterBladeSeamV1412 = preload("res://scripts/ui/AttackHelicopterBladeSeamV1412.gd")
-const AttackHelicopterHubCrownV1413 = preload("res://scripts/ui/AttackHelicopterHubCrownV1413.gd")
-const AttackHelicopterHubWreckV1414 = preload("res://scripts/ui/AttackHelicopterHubWreckV1414.gd")
-const AttackHelicopterHubCutFinishV1415 = preload("res://scripts/ui/AttackHelicopterHubCutFinishV1415.gd")
+static var AttackHelicopterCabinV2: GDScript:
+    get:
+        if AttackHelicopterCabinV2 == null:
+            AttackHelicopterCabinV2 = load("res://scripts/ui/AttackHelicopterCabinV2.gd")
+        return AttackHelicopterCabinV2
+static var AttackHelicopterRotorV3: GDScript:
+    get:
+        if AttackHelicopterRotorV3 == null:
+            AttackHelicopterRotorV3 = load("res://scripts/ui/AttackHelicopterRotorV3.gd")
+        return AttackHelicopterRotorV3
+static var AttackHelicopterEnginesV4: GDScript:
+    get:
+        if AttackHelicopterEnginesV4 == null:
+            AttackHelicopterEnginesV4 = load("res://scripts/ui/AttackHelicopterEnginesV4.gd")
+        return AttackHelicopterEnginesV4
+static var AttackHelicopterLandingV5: GDScript:
+    get:
+        if AttackHelicopterLandingV5 == null:
+            AttackHelicopterLandingV5 = load("res://scripts/ui/AttackHelicopterLandingV5.gd")
+        return AttackHelicopterLandingV5
+static var AttackHelicopterLandingFinishV6: GDScript:
+    get:
+        if AttackHelicopterLandingFinishV6 == null:
+            AttackHelicopterLandingFinishV6 = load("res://scripts/ui/AttackHelicopterLandingFinishV6.gd")
+        return AttackHelicopterLandingFinishV6
+static var AttackHelicopterReadabilityV7: GDScript:
+    get:
+        if AttackHelicopterReadabilityV7 == null:
+            AttackHelicopterReadabilityV7 = load("res://scripts/ui/AttackHelicopterReadabilityV7.gd")
+        return AttackHelicopterReadabilityV7
+static var AttackHelicopterSilhouetteV8: GDScript:
+    get:
+        if AttackHelicopterSilhouetteV8 == null:
+            AttackHelicopterSilhouetteV8 = load("res://scripts/ui/AttackHelicopterSilhouetteV8.gd")
+        return AttackHelicopterSilhouetteV8
+static var AttackHelicopterFinishV10: GDScript:
+    get:
+        if AttackHelicopterFinishV10 == null:
+            AttackHelicopterFinishV10 = load("res://scripts/ui/AttackHelicopterFinishV10.gd")
+        return AttackHelicopterFinishV10
+static var AttackHelicopterTailV11: GDScript:
+    get:
+        if AttackHelicopterTailV11 == null:
+            AttackHelicopterTailV11 = load("res://scripts/ui/AttackHelicopterTailV11.gd")
+        return AttackHelicopterTailV11
+static var AttackHelicopterNoseV12: GDScript:
+    get:
+        if AttackHelicopterNoseV12 == null:
+            AttackHelicopterNoseV12 = load("res://scripts/ui/AttackHelicopterNoseV12.gd")
+        return AttackHelicopterNoseV12
+static var AttackHelicopterDamageV13: GDScript:
+    get:
+        if AttackHelicopterDamageV13 == null:
+            AttackHelicopterDamageV13 = load("res://scripts/ui/AttackHelicopterDamageV13.gd")
+        return AttackHelicopterDamageV13
+static var AttackHelicopterFactionV14: GDScript:
+    get:
+        if AttackHelicopterFactionV14 == null:
+            AttackHelicopterFactionV14 = load("res://scripts/ui/AttackHelicopterFactionV14.gd")
+        return AttackHelicopterFactionV14
+static var AttackHelicopterCombatFXV14: GDScript:
+    get:
+        if AttackHelicopterCombatFXV14 == null:
+            AttackHelicopterCombatFXV14 = load("res://scripts/ui/AttackHelicopterCombatFXV14.gd")
+        return AttackHelicopterCombatFXV14
+static var AttackHelicopterRotorMountV145: GDScript:
+    get:
+        if AttackHelicopterRotorMountV145 == null:
+            AttackHelicopterRotorMountV145 = load("res://scripts/ui/AttackHelicopterRotorMountV145.gd")
+        return AttackHelicopterRotorMountV145
+static var AttackHelicopterRotorDampersV146: GDScript:
+    get:
+        if AttackHelicopterRotorDampersV146 == null:
+            AttackHelicopterRotorDampersV146 = load("res://scripts/ui/AttackHelicopterRotorDampersV146.gd")
+        return AttackHelicopterRotorDampersV146
+static var AttackHelicopterDamperFinishV147: GDScript:
+    get:
+        if AttackHelicopterDamperFinishV147 == null:
+            AttackHelicopterDamperFinishV147 = load("res://scripts/ui/AttackHelicopterDamperFinishV147.gd")
+        return AttackHelicopterDamperFinishV147
+static var AttackHelicopterPitchHingesV148: GDScript:
+    get:
+        if AttackHelicopterPitchHingesV148 == null:
+            AttackHelicopterPitchHingesV148 = load("res://scripts/ui/AttackHelicopterPitchHingesV148.gd")
+        return AttackHelicopterPitchHingesV148
+static var AttackHelicopterRotorAnchorsV149: GDScript:
+    get:
+        if AttackHelicopterRotorAnchorsV149 == null:
+            AttackHelicopterRotorAnchorsV149 = load("res://scripts/ui/AttackHelicopterRotorAnchorsV149.gd")
+        return AttackHelicopterRotorAnchorsV149
+static var AttackHelicopterRotorContactV1410: GDScript:
+    get:
+        if AttackHelicopterRotorContactV1410 == null:
+            AttackHelicopterRotorContactV1410 = load("res://scripts/ui/AttackHelicopterRotorContactV1410.gd")
+        return AttackHelicopterRotorContactV1410
+static var AttackHelicopterBladeRootsV1411: GDScript:
+    get:
+        if AttackHelicopterBladeRootsV1411 == null:
+            AttackHelicopterBladeRootsV1411 = load("res://scripts/ui/AttackHelicopterBladeRootsV1411.gd")
+        return AttackHelicopterBladeRootsV1411
+static var AttackHelicopterBladeSeamV1412: GDScript:
+    get:
+        if AttackHelicopterBladeSeamV1412 == null:
+            AttackHelicopterBladeSeamV1412 = load("res://scripts/ui/AttackHelicopterBladeSeamV1412.gd")
+        return AttackHelicopterBladeSeamV1412
+static var AttackHelicopterHubCrownV1413: GDScript:
+    get:
+        if AttackHelicopterHubCrownV1413 == null:
+            AttackHelicopterHubCrownV1413 = load("res://scripts/ui/AttackHelicopterHubCrownV1413.gd")
+        return AttackHelicopterHubCrownV1413
+static var AttackHelicopterHubWreckV1414: GDScript:
+    get:
+        if AttackHelicopterHubWreckV1414 == null:
+            AttackHelicopterHubWreckV1414 = load("res://scripts/ui/AttackHelicopterHubWreckV1414.gd")
+        return AttackHelicopterHubWreckV1414
+static var AttackHelicopterHubCutFinishV1415: GDScript:
+    get:
+        if AttackHelicopterHubCutFinishV1415 == null:
+            AttackHelicopterHubCutFinishV1415 = load("res://scripts/ui/AttackHelicopterHubCutFinishV1415.gd")
+        return AttackHelicopterHubCutFinishV1415
 # Original production P06 sculpt: V1 sealed troop bay, V2 sculpted armored
 # running gear, V3 wear/damage and V5 integrated roof/optical finish.
-const APCArtV1 = preload("res://scripts/ui/APCArtV1.gd")
-const APCArmorV2 = preload("res://scripts/ui/APCArmorV2.gd")
-const APCFinishV3 = preload("res://scripts/ui/APCFinishV3.gd")
-const APCDetailV5 = preload("res://scripts/ui/APCDetailV5.gd")
-const APCFinishV6 = preload("res://scripts/ui/APCFinishV6.gd")
-const APCMachineGunV7 = preload("res://scripts/ui/APCMachineGunV7.gd")
-const APCDamageV7 = preload("res://scripts/ui/APCDamageV7.gd")
-const APCRearDesignV10 = preload("res://scripts/ui/APCRearDesignV10.gd")
-const APCExteriorV11 = preload("res://scripts/ui/APCExteriorV11.gd")
-const APCTurretV12 = preload("res://scripts/ui/APCTurretV12.gd")
-const APCSurfaceV13 = preload("res://scripts/ui/APCSurfaceV13.gd")
-const APCWheelV14 = preload("res://scripts/ui/APCWheelV14.gd")
-const APCUndercarriageV15 = preload("res://scripts/ui/APCUndercarriageV15.gd")
-const APCJointFinishV16 = preload("res://scripts/ui/APCJointFinishV16.gd")
-const APCContourV17 = preload("res://scripts/ui/APCContourV17.gd")
-const APCWheelwellV18 = preload("res://scripts/ui/APCWheelwellV18.gd")
-const APCUnifiedFlankV19 = preload("res://scripts/ui/APCUnifiedFlankV19.gd")
-const APCMicrodetailV20 = preload("res://scripts/ui/APCMicrodetailV20.gd")
-const APCMaterialFinishV21 = preload("res://scripts/ui/APCMaterialFinishV21.gd")
-const APCWeatherFinishV22 = preload("res://scripts/ui/APCWeatherFinishV22.gd")
-const APCTireFinishV23 = preload("res://scripts/ui/APCTireFinishV23.gd")
-const APCRubberArchV24 = preload("res://scripts/ui/APCRubberArchV24.gd")
+static var APCArtV1: GDScript:
+    get:
+        if APCArtV1 == null:
+            APCArtV1 = load("res://scripts/ui/APCArtV1.gd")
+        return APCArtV1
+static var APCArmorV2: GDScript:
+    get:
+        if APCArmorV2 == null:
+            APCArmorV2 = load("res://scripts/ui/APCArmorV2.gd")
+        return APCArmorV2
+static var APCFinishV3: GDScript:
+    get:
+        if APCFinishV3 == null:
+            APCFinishV3 = load("res://scripts/ui/APCFinishV3.gd")
+        return APCFinishV3
+static var APCDetailV5: GDScript:
+    get:
+        if APCDetailV5 == null:
+            APCDetailV5 = load("res://scripts/ui/APCDetailV5.gd")
+        return APCDetailV5
+static var APCFinishV6: GDScript:
+    get:
+        if APCFinishV6 == null:
+            APCFinishV6 = load("res://scripts/ui/APCFinishV6.gd")
+        return APCFinishV6
+static var APCMachineGunV7: GDScript:
+    get:
+        if APCMachineGunV7 == null:
+            APCMachineGunV7 = load("res://scripts/ui/APCMachineGunV7.gd")
+        return APCMachineGunV7
+static var APCDamageV7: GDScript:
+    get:
+        if APCDamageV7 == null:
+            APCDamageV7 = load("res://scripts/ui/APCDamageV7.gd")
+        return APCDamageV7
+static var APCRearDesignV10: GDScript:
+    get:
+        if APCRearDesignV10 == null:
+            APCRearDesignV10 = load("res://scripts/ui/APCRearDesignV10.gd")
+        return APCRearDesignV10
+static var APCExteriorV11: GDScript:
+    get:
+        if APCExteriorV11 == null:
+            APCExteriorV11 = load("res://scripts/ui/APCExteriorV11.gd")
+        return APCExteriorV11
+static var APCTurretV12: GDScript:
+    get:
+        if APCTurretV12 == null:
+            APCTurretV12 = load("res://scripts/ui/APCTurretV12.gd")
+        return APCTurretV12
+static var APCSurfaceV13: GDScript:
+    get:
+        if APCSurfaceV13 == null:
+            APCSurfaceV13 = load("res://scripts/ui/APCSurfaceV13.gd")
+        return APCSurfaceV13
+static var APCWheelV14: GDScript:
+    get:
+        if APCWheelV14 == null:
+            APCWheelV14 = load("res://scripts/ui/APCWheelV14.gd")
+        return APCWheelV14
+static var APCUndercarriageV15: GDScript:
+    get:
+        if APCUndercarriageV15 == null:
+            APCUndercarriageV15 = load("res://scripts/ui/APCUndercarriageV15.gd")
+        return APCUndercarriageV15
+static var APCJointFinishV16: GDScript:
+    get:
+        if APCJointFinishV16 == null:
+            APCJointFinishV16 = load("res://scripts/ui/APCJointFinishV16.gd")
+        return APCJointFinishV16
+static var APCContourV17: GDScript:
+    get:
+        if APCContourV17 == null:
+            APCContourV17 = load("res://scripts/ui/APCContourV17.gd")
+        return APCContourV17
+static var APCWheelwellV18: GDScript:
+    get:
+        if APCWheelwellV18 == null:
+            APCWheelwellV18 = load("res://scripts/ui/APCWheelwellV18.gd")
+        return APCWheelwellV18
+static var APCUnifiedFlankV19: GDScript:
+    get:
+        if APCUnifiedFlankV19 == null:
+            APCUnifiedFlankV19 = load("res://scripts/ui/APCUnifiedFlankV19.gd")
+        return APCUnifiedFlankV19
+static var APCMicrodetailV20: GDScript:
+    get:
+        if APCMicrodetailV20 == null:
+            APCMicrodetailV20 = load("res://scripts/ui/APCMicrodetailV20.gd")
+        return APCMicrodetailV20
+static var APCMaterialFinishV21: GDScript:
+    get:
+        if APCMaterialFinishV21 == null:
+            APCMaterialFinishV21 = load("res://scripts/ui/APCMaterialFinishV21.gd")
+        return APCMaterialFinishV21
+static var APCWeatherFinishV22: GDScript:
+    get:
+        if APCWeatherFinishV22 == null:
+            APCWeatherFinishV22 = load("res://scripts/ui/APCWeatherFinishV22.gd")
+        return APCWeatherFinishV22
+static var APCTireFinishV23: GDScript:
+    get:
+        if APCTireFinishV23 == null:
+            APCTireFinishV23 = load("res://scripts/ui/APCTireFinishV23.gd")
+        return APCTireFinishV23
+static var APCRubberArchV24: GDScript:
+    get:
+        if APCRubberArchV24 == null:
+            APCRubberArchV24 = load("res://scripts/ui/APCRubberArchV24.gd")
+        return APCRubberArchV24
 const APCClosedTiresV25 = preload("res://scripts/ui/APCClosedTiresV25.gd")
 const APCTacticalV8 = preload("res://scripts/ui/APCTacticalLOD8.gd")
-const APCWeaponAudioV8 = preload("res://scripts/ui/APCWeaponAudioV8.gd")
+static var APCWeaponAudioV8: GDScript:
+    get:
+        if APCWeaponAudioV8 == null:
+            APCWeaponAudioV8 = load("res://scripts/ui/APCWeaponAudioV8.gd")
+        return APCWeaponAudioV8
 const APCFullRigV1 = preload("res://scripts/ui/APCVisualRigV1.gd")
 const TankFinish = preload("res://scripts/ui/TankFinish3D.gd")
 const TankProduction = preload("res://scripts/ui/TankProduction3D.gd")

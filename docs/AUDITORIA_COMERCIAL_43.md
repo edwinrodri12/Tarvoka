@@ -103,7 +103,7 @@ Esta revisión no es asesoría legal. Antes de vender conviene que la vea un pro
 
 | Requisito | Situación |
 | --- | --- |
-| Android 16 (API 36) para juegos nuevos | Compilado con la versión actual y Godot 4.3, sin cambiar de motor ([compilación](https://github.com/edwinrodri12/Tarvoka/actions/runs/53272725048)). En un emulador de Android 16 se abre y responde al toque. Falta probarlo en un teléfono |
+| Android 16 (API 36) para juegos nuevos | Compilado con la versión actual y Godot 4.3, sin cambiar de motor ([compilación](https://github.com/edwinrodri12/Tarvoka/actions/runs/53272725048)). En un emulador de Android 16 se abre, responde al toque y dibuja una batalla, también al salir y volver ([ejecución](https://github.com/edwinrodri12/Tarvoka/actions/runs/53345072372)). Falta probarlo en un teléfono |
 | Salir del juego y volver | Corregida la pantalla negra que aparecía a veces: ninguna en 471 regresos en emulador, frente a 6 en 222 antes. Falta verlo en un teléfono |
 | Páginas de memoria de 16 KB | Bibliotecas recompiladas e incluidas en esa misma compilación. Falta probarlas en un equipo con páginas de 16 KB |
 | Formato AAB firmado con clave propia | El AAB ya se genera, con una clave de usar y tirar. Falta la clave definitiva, que debe crear y guardar Edwin |
