@@ -11,7 +11,30 @@ const MAX_VALID_LIMIT := 3
 # took 55 % of the points with 200, 50 % with 300 and 41 % with 400.
 const REPLY_CREDITS := 300
 
+# Relays on the smallest board without Conquest: whoever starts is first on
+# them and, with the computer on both sides, won 73 % at every level (credits
+# or fewer orders changed nothing). The reply begins with part of the signal:
+# 2 of 5, 3 of 10 or 9 of 20 leave it between 42 % and 55 % (2-ene).
+static func reply_signal(state: Dictionary) -> int:
+    var control: Variant = state.get("control")
+    var economy: Variant = state.get("economy")
+    if not control is Dictionary or not control.get("fair_round",false) or not state.has("opening"):
+        return 0
+    if state["terrain"].size() != 8 or state["terrain"][0].size() != 10 or (economy is Dictionary and economy.get("conquest_opening",false)):
+        return 0
+    return signal_for(int(control["target"]))
+
+static func signal_for(target: int) -> int:
+    match target:
+        5: return 2
+        10: return 3
+        20: return 9
+    return 0
+
 static func compensate(state: Dictionary) -> void:
+    var signal_lead: int = reply_signal(state)
+    if signal_lead > 0:
+        state["control"]["scores"][1-int(state["faction"])] = signal_lead
     var economy: Variant = state.get("economy")
     if economy is Dictionary and state.has("opening") and not economy.has("commands"):
         economy["credits"][1-int(state["faction"])] += REPLY_CREDITS

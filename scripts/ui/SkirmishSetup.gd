@@ -628,6 +628,8 @@ func _changed(_manual: bool = false) -> void:
     power_preview.visible = evolution_toggle.button_pressed
     if power_preview.visible:
         power_preview.text = "Tres niveles de tecnología y experiencia. Gestiona las mejoras en Mando → Evolución.\nEn un duelo, quien empieza da 3 órdenes en su primer turno y quien responde recibe %d créditos más." % Opening.REPLY_CREDITS
+        if objective_picker.selected == 1 and not conquest and _format.is_empty() and MapPreview.SIZES[_size_id()] == Vector2i(10,8):
+            power_preview.text += " En este tamaño empieza además con %d de señal." % Opening.signal_for(SIGNAL_TARGETS[signal_picker.selected])
         var fighting: Array = [selected_factions["0"],selected_factions["1"]] if _format.is_empty() else _nations()
         for nation in fighting:
             var profile:Array = Powers.POWERS[nation]

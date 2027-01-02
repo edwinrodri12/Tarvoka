@@ -4024,4 +4024,6 @@ static func texts() -> Dictionary:
 		"Unidades retiradas de los mandos que ya no juegan: %d.": "Units removed from the commands that no longer play: %d.",
 		"Unidades: %d · Créditos: %s": "Units: %d · Credits: %s",
 		" También ganas si el rival se queda sin unidades.": " You also win if the rival runs out of units.",
+		" Quien responde empieza con %d de señal.": " Whoever replies starts with %d signal.",
+		" En este tamaño empieza además con %d de señal.": " On this size they also start with %d signal.",
 	}

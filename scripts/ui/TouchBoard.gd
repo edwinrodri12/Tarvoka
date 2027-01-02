@@ -312,6 +312,8 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
     pending_order.clear()
     _clear_destination_comparison()
     message = "Apertura equilibrada: %d órdenes disponibles para quien comienza." % Opening.remaining(state)
+    if evolution and Opening.reply_signal(state) > 0:
+        message += " Quien responde empieza con %d de señal." % Opening.reply_signal(state)
     last_enemy_turn_report = ""
     last_economy_report = ""
     combat_effects.clear()
