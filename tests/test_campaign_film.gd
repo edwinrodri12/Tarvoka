@@ -47,6 +47,22 @@ func _same(before: Dictionary, after: Dictionary, what: String) -> void:
 		else:
 			check(before[key] == after[key],"%s: %s" % [what,key])
 
+# The country around the map: its sea is never white, and the haze of the
+# distance lies over all of it instead of under the plain.
+func _beyond(board: Control, number: int) -> void:
+	var land: Node3D = board.scene.get_node_or_null("TierraDeAlrededor")
+	if land == null:
+		check(board.scene.has_meta("fog_of_war") or number == 17,"land around %d" % number)
+		return
+	var sheets: Array = land.get_children()
+	var air: MeshInstance3D = sheets.pop_back()
+	var haze: float = (air.mesh as ArrayMesh).get_aabb().position.y
+	for sheet: MeshInstance3D in sheets:
+		var arrays: Array = sheet.mesh.surface_get_arrays(0)
+		var tint: Color = arrays[Mesh.ARRAY_COLOR][0]
+		check(tint.get_luminance() < 0.9,"colour of the land around %d" % number)
+		check(haze > sheet.mesh.get_aabb().end.y,"haze over the land around %d" % number)
+
 func _open(number: int) -> Control:
 	check(change_scene_to_file("res://scenes/CampaignChapter%02d.tscn" % number) == OK,"open %d" % number)
 	for frame in 120:
@@ -67,7 +83,7 @@ func _run() -> void:
 	# As the player opens them: in 3D.
 	load("res://scripts/ui/BattleViewMode.gd").play_as_player()
 	# A plain map, one with fog of war, a city with something that flies, a river.
-	for number in [1,17,22,30]:
+	for number in [1,7,17,22,30]:
 		var screen := await _open(number)
 		var board: Control = screen.shell.native
 		check(Film.possible(board),"something to see in %d" % number)
@@ -91,6 +107,7 @@ func _run() -> void:
 			check(line["text"].length() <= 210,"lines that fit in %d" % number)
 			said += line["text"]
 		check(said.replace(" ","") == Interlude._spoken(Cards.card(number)["briefing"]).replace(" ","").replace("\n",""),"the whole briefing in %d" % number)
+		_beyond(board,number)
 		# The camera never goes underground nor too near of what it looks at.
 		for i in 41:
 			film.show_at(passage._flight*i/40.0)

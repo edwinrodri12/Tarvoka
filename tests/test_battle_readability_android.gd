@@ -62,11 +62,16 @@ func _run() -> void:
     assert(view.tap_battle_cell(red))
     var now: Dictionary = main.board.state
     var loss: int = int(_unit(state,"R")["hp"])-int(_unit(now,"R")["hp"])
-    var hits: Node = view._scene.get_node_or_null("LecturasDeDañoConfirmado")
-    assert(loss>0 and hits!=null)
+    assert(loss>0)
+    # The number waits for the hit: saying it with the shot still in the air
+    # told the end of the exchange before it was seen.
+    assert(view.hit_feedback.numbers_now().is_empty())
     var readout := false
-    for hit in hits.get_children():
-        readout = readout or hit.text.begins_with("−%d PV" % loss)
+    for i in range(240):
+        await process_frame
+        readout = view.hit_feedback.numbers_now().any(func(number): return number["text"]=="-%d" % loss)
+        if readout:
+            break
     assert(readout)
     assert(view.immersive_hud.unit_stats.text.contains("PV ") and view.immersive_hud.unit_stats.text.contains("/"))
     view.close_view()

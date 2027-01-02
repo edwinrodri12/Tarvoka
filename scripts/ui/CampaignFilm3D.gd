@@ -16,6 +16,8 @@ const FIELD_OF_VIEW := 34.0
 # The land that goes on around the map, until the haze covers it.
 const BEYOND := 90.0
 const HAZE := 42.0
+# Over the plain, which lies higher than the sea.
+const AIR := Terrain.EDGE_HEIGHT+0.03
 # Tiles between the edge of the map and what the camera looks at.
 const MARGIN := 3.0
 # The last tiles that the troops cover in front of the camera.
@@ -149,11 +151,11 @@ func _surround() -> void:
 		var tool := SurfaceTool.new()
 		tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 		tool.set_normal(Vector3.UP)
-		tool.set_color(Color.WHITE if wet else Terrain._tint({"kind":"plain"},biome))
+		tool.set_color(Terrain._tint({"kind":"water" if wet else "plain"},biome))
 		var next: int = (side+1)%4
 		for point: Vector2 in [outer[side],outer[next],inner[next],outer[side],inner[next],inner[side]]:
 			tool.set_uv(point*0.06)
-			tool.add_vertex(Vector3(point.x,Terrain._cell_height({"kind":"water" if wet else "plain"})-0.05,point.y))
+			tool.add_vertex(Vector3(point.x,Terrain._cell_height({"kind":"water" if wet else "plain"})-(0.01 if wet else 0.05),point.y))
 		var sheet := MeshInstance3D.new()
 		sheet.mesh = tool.commit()
 		sheet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -179,7 +181,7 @@ func _air(low: Vector2, high: Vector2) -> MeshInstance3D:
 				var right: bool = corner[1]%4 in [1,2]
 				var down: bool = corner[1]%4 in [2,3]
 				tool.set_color(Color(_haze(),rings[corner[0]][1]))
-				tool.add_vertex(Vector3(high.x+out if right else low.x-out,0.03,high.y+out if down else low.y-out))
+				tool.add_vertex(Vector3(high.x+out if right else low.x-out,AIR,high.y+out if down else low.y-out))
 	var air := MeshInstance3D.new()
 	air.mesh = tool.commit()
 	air.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

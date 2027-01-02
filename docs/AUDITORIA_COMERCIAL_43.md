@@ -12,14 +12,14 @@ Qué falta para poder vender el juego. Parte de la rama `claude/f1-f2-fog-mobili
 | Reglas de combate | 95 % | Rondas de prueba con personas |
 | IA y dificultad | 94 % | Probar los niveles con personas y medir el turno del rival en el S23 |
 | Economía, evolución y poderes | 92 % | Confirmar el equilibrio jugando |
-| Historia (50 capítulos) | 95 % | Cada misión empieza con una escena animada sobre su mapa. Falta la aprobación del nuevo final y una partida completa de una persona. Las misiones 25, 27, 28 y 44 tienen solución comprobada, pero el jugador automático no las gana solo |
+| Historia (50 capítulos) | 95 % | Cada misión empieza con una escena animada sobre su mapa y el prólogo pasa sobre vistas del juego. Falta la aprobación del nuevo final y una partida completa de una persona. Las misiones 25, 27, 28 y 44 tienen solución comprobada, pero el jugador automático no las gana solo |
 | Escaramuza y mapas | 95 % | Prueba en teléfono de los tamaños grandes |
 | Editor de mapas 3D | 93 % | Prueba táctil en teléfono. Los mapas ya se comparten con un código, también por chat o correo |
 | Multijugador por Wi-Fi | 80 % | Prueba con dos o más teléfonos |
 | Juego por internet | 10 % | Servidor, cuentas, coste y privacidad; necesita decisión |
 | Unidades, edificios y biomas | 95 % | Revisión visual final en el S23 |
 | Interfaz y accesibilidad | 93 % | Lector de pantalla. La bandera ya avisa de las unidades en peligro a pantalla completa. Los tres tamaños de texto ya funcionan en todas las pantallas |
-| Idiomas | 95 % | Español e inglés: 4.017 textos y una prueba que avisa si falta alguno. Conviene que lo repase un lector nativo |
+| Idiomas | 95 % | Español e inglés: 4.023 textos y una prueba que avisa si falta alguno. Conviene que lo repase un lector nativo |
 | Música y efectos | 90 % | Música nueva de Codex incorporada (Pulso táctico, 43 pistas). Falta que Edwin la escuche y la apruebe, y confirmar los derechos de las tomas generadas con Sound |
 | Rendimiento y memoria | 91 % | Medir en el S23, también batería y calor: el juego dibuja ahora 60 cuadros por segundo como máximo en pantallas de 120 Hz, y 30 mientras se piensa; tamaño del APK (133 MB). En ordenador no hay pausas al mover, disparar ni ver una unidad por primera vez, y la memoria no crece tras 30 rondas y 16 aperturas |
 | Guardado | 97 % | Probar en teléfonos reales la copia de uno a otro. Ya hay una ranura automática, cinco a mano y copia del progreso |

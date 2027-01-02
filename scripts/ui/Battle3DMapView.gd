@@ -553,56 +553,6 @@ func _show_enemy_card(enemy_id: String, preview:bool=false) -> void:
                 _refresh_ranges()
             return
 
-# Project only confirmed HP changes for the exact participants. An
-# unseen enemy, unrelated casualty or consumed friendly is never displayed.
-func _show_confirmed_hp_loss(before: Dictionary, after: Dictionary, order: Dictionary) -> void:
-    if not is_instance_valid(_scene) or order.get("kind")!="attack":
-        return
-    var legacy: Node = _scene.get_node_or_null("LecturasDeDañoConfirmado")
-    if legacy!=null:
-        legacy.queue_free()
-    var group := Node3D.new()
-    group.name = "LecturasDeDañoConfirmado"
-    for uid in [str(order.get("target_id","")),str(order.get("unit_id",""))]:
-        if uid.is_empty() or not PublicSight.is_unit_visible(before,_viewing_side,uid):
-            continue
-        var prior: Dictionary = {}
-        var current: Dictionary = {}
-        for unit in before.get("units",[]):
-            if unit.get("id")==uid:
-                prior = unit
-                break
-        for unit in after.get("units",[]):
-            if unit.get("id")==uid:
-                current = unit
-                break
-        if prior.is_empty() or current.is_empty() or current.get("pos")!=prior.get("pos"):
-            continue
-        var cell: Vector2i = prior["pos"]
-        var remaining: int = maxi(0,int(current["hp"]))
-        var loss: int = int(prior["hp"])-remaining
-        if uid==order.get("unit_id") and prior.get("role","") in ["fpv","loitering","usv"]:
-            continue
-        if loss<=0 or not _cells.has(cell):
-            continue
-        var tag := Label3D.new()
-        tag.text = "−%d PV · %s" % [loss,"Destruida" if remaining==0 else "Quedan %d PV" % remaining]
-        tag.font_size = 40
-        tag.outline_size = 10
-        tag.pixel_size = 0.012
-        tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-        tag.no_depth_test = true
-        tag.modulate = Color("#FFD28C")
-        tag.position = Terrain.world_at(cell)+Vector3(0,Terrain.model_surface_y(_cells,cell)+3.05,0)
-        group.add_child(tag)
-    if group.get_child_count()==0:
-        group.free()
-        return
-    _scene.add_child(group)
-    var animation := group.create_tween()
-    animation.tween_interval(2.1)
-    animation.tween_callback(group.queue_free)
-
 func _close_3d_building_card() -> void:
     if building_info_panel == null:
         return
@@ -2890,11 +2840,14 @@ func _confirm_3d_order() -> void:
             var prior_patrol: PatrolActions=before_scene.get_node_or_null("M01_AccionesBatalla") as PatrolActions
             if prior_patrol!=null:
                 carried_patrol_wrecks=prior_patrol.take_wrecks_for_refresh()
-    var hit_before: Dictionary = _order_quote.get("state",{})
     _order_quote.clear()
     _refresh_from_board()
-    if committed:
-        _show_confirmed_hp_loss(hit_before,_current_state(),order)
+    # The number over the unit comes with the hit (BattleHitFeedback3D). Whoever
+    # fell leaves no ring around an empty tile.
+    if committed and order.get("kind") == "attack" and is_instance_valid(_cursor):
+        var still_there := func(unit): return unit.get("pos") == _selected_cell and int(unit.get("hp",0)) > 0
+        if not _current_state().get("units",[]).any(still_there):
+            _cursor.hide()
     _adopt_a07_public_wrecks(wrecks)
     _adopt_a08_public_wrecks(a08_wrecks)
     _show_defeated_patrols(patrol_wrecks)
