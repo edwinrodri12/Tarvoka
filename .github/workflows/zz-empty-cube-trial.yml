@@ -1,0 +1,133 @@
+name: ES30 EMPTY CUBE TRIAL
+on:
+  push:
+    branches: ['qa/es30-cubo-20270102']
+permissions:
+  contents: read
+jobs:
+  cube:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        gpu: [swiftshader, lavapipe]
+        light: ['none', 'shadow']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Godot 4.3 and Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo chmod 666 /dev/kvm
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+          BASE=https://github.com/godotengine/godot/releases/download/4.3-stable
+          curl -fsSL --retry 3 "$BASE/Godot_v4.3-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          curl -fsSL --retry 3 "$BASE/Godot_v4.3-stable_export_templates.tpz" -o /tmp/templates.tpz
+          mkdir -p /tmp/templates "$HOME/.local/share/godot/export_templates/4.3.stable"
+          unzip -q /tmp/templates.tpz -d /tmp/templates
+          cp /tmp/templates/templates/android_debug.apk "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          printf '%s\n' 4.3.stable > "$HOME/.local/share/godot/export_templates/4.3.stable/version.txt"
+          python3 -m pip install -q Pillow==11.3.0
+      - name: An empty Godot project with one green cube
+        shell: bash
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/cube.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/cube
+          cat > /tmp/cube/project.godot <<'EOF'
+          config_version=5
+          [application]
+          config/name="Cube"
+          run/main_scene="res://main.tscn"
+          config/features=PackedStringArray("4.3")
+          [rendering]
+          renderer/rendering_method="gl_compatibility"
+          renderer/rendering_method.mobile="gl_compatibility"
+          textures/vram_compression/import_etc2_astc=true
+          EOF
+          cat > /tmp/cube/main.tscn <<'EOF'
+          [gd_scene load_steps=2 format=3]
+          [ext_resource type="Script" path="res://main.gd" id="1"]
+          [node name="Main" type="Node3D"]
+          script = ExtResource("1")
+          EOF
+          cat > /tmp/cube/main.gd <<'EOF'
+          extends Node3D
+          const LIGHT := "@LIGHT@"
+          func _ready() -> void:
+          	var cube := MeshInstance3D.new()
+          	cube.mesh = BoxMesh.new()
+          	var paint := StandardMaterial3D.new()
+          	paint.albedo_color = Color(0.1,0.9,0.1)
+          	cube.material_override = paint
+          	add_child(cube)
+          	var camera := Camera3D.new()
+          	camera.position = Vector3(0,0,1.6)
+          	add_child(camera)
+          	var air := WorldEnvironment.new()
+          	air.environment = Environment.new()
+          	air.environment.background_mode = Environment.BG_COLOR
+          	air.environment.background_color = Color(0.1,0.1,0.6)
+          	air.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+          	air.environment.ambient_light_color = Color.WHITE
+          	add_child(air)
+          	if LIGHT == "shadow":
+          		var sun := DirectionalLight3D.new()
+          		sun.shadow_enabled = true
+          		sun.rotation = Vector3(-0.6,0.5,0)
+          		add_child(sun)
+          	print("CUBE READY ",LIGHT)
+          EOF
+          sed -i 's/@LIGHT@/${{ matrix.light }}/' /tmp/cube/main.gd
+          cat > /tmp/cube/export_presets.cfg <<'EOF'
+          [preset.0]
+          name="Android"
+          platform="Android"
+          runnable=true
+          export_filter="all_resources"
+          export_path="cube.apk"
+          [preset.0.options]
+          gradle_build/use_gradle_build=false
+          architectures/armeabi-v7a=false
+          architectures/arm64-v8a=false
+          architectures/x86=false
+          architectures/x86_64=true
+          package/unique_name="org.example.cube"
+          package/name="Cube"
+          package/signed=true
+          EOF
+          keytool -genkeypair -keystore /tmp/cube.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -storepass android -keypass android -dname "CN=cube" >/dev/null 2>&1
+          ENGINE=/tmp/Godot_v4.3-stable_linux.x86_64
+          mkdir -p "$HOME/.config/godot"
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$ANDROID_HOME" "$JAVA_HOME" > "$HOME/.config/godot/editor_settings-4.3.tres"
+          timeout 300s "$ENGINE" --headless --editor --path /tmp/cube --import --quit || true
+          timeout 300s "$ENGINE" --headless --path /tmp/cube --export-debug Android /tmp/cube/cube.apk
+          ls -l /tmp/cube/cube.apk
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash tools/qa/empty_cube.sh
