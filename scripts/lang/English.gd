@@ -3152,7 +3152,7 @@ static func texts() -> Dictionary:
 		"ocupa ambas": "occupy both",
 		"VICTORIA NARRATIVA · 01/50": "STORY VICTORY · 01/50",
 		"OBJETIVO FALLIDO · REINTENTAR": "OBJECTIVE FAILED · TRY AGAIN",
-		"Turno %s · %s": "Turn %s · %s",
+		"Turno %s · %s": "%s turn · %s",
 		"Alianza Norte": "Northern Alliance",
 		"Pacto Escarlata": "Scarlet Pact",
 		"Ejercicio superado · Guardia desbloqueada": "Exercise passed · Guard unlocked",
