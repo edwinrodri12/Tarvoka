@@ -154,7 +154,7 @@ func _run() -> void:
     hud.camp_action_button.pressed.emit()
     assert(board.pending_order["kind"]=="attack_camp")
     assert(board.state==prior and not hud.camp_confirm_button.disabled)
-    assert(hud.order_detail.text=="defensivo · 7→2 PV")
+    assert(hud.order_detail.text=="Campamento · 7→2 PV")
     assert(hud.order_detail.tooltip_text.contains("-5 PV previstos"))
     var staged_attack:Dictionary=board.pending_order.duplicate(true)
     board.state["camps"][0]["kind"]="medico"
@@ -172,7 +172,7 @@ func _run() -> void:
     assert(hud.camp_confirm_button.disabled and hud.order_detail.text=="Orden ya no disponible")
     board.selected_id="guard"
     hud.refresh_from_board()
-    assert(not hud.camp_confirm_button.disabled and hud.order_detail.text.contains("defensivo"))
+    assert(not hud.camp_confirm_button.disabled and hud.order_detail.text.contains("Campamento"))
     assert(board.state==prior and board.pending_order==staged_attack)
     hud.camp_confirm_button.pressed.emit()
     assert(board.state["camps"][0]["hp"]==2)
