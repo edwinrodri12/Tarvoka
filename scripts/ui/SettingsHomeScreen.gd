@@ -14,6 +14,7 @@ signal graphics_changed(key: String)
 const Practice = preload("res://scripts/ui/OrderPractice.gd")
 const GraphicsPrefs = preload("res://scripts/ui/GraphicsPreferences.gd")
 const BattleViewMode = preload("res://scripts/ui/BattleViewMode.gd")
+const Language = preload("res://scripts/lang/Language.gd")
 const GRAPHICS_LABELS := {"shadows":["SOMBRAS","ACTIVADAS","DESACTIVADAS"],
     "native_resolution":["RESOLUCIÓN 3D","NATIVA","EQUILIBRADA"],
     "antialiasing":["SUAVIZADO DE BORDES","ACTIVADO","DESACTIVADO"],
@@ -40,6 +41,7 @@ var sound_labels: Dictionary={}
 var sound_save_notice: Label
 var category_buttons: Array[Button] = []
 var size_button: Button
+var language_button: Button
 var setting_buttons: Dictionary = {}
 var category_index := 0
 var compact_landscape := false
@@ -165,6 +167,17 @@ func _ready() -> void:
     size_button.pressed.connect(_press_size)
     Chrome.emphasize(size_button,"secondary")
     primary.add_child(size_button)
+    language_button = Button.new()
+    language_button.name = "Idioma"
+    language_button.custom_minimum_size.y = 54
+    language_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    language_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+    # Understood whatever language is on: nothing of it is translated.
+    language_button.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+    language_button.tooltip_text = "Español / English"
+    language_button.pressed.connect(_press_language)
+    Chrome.emphasize(language_button,"secondary")
+    primary.add_child(language_button)
 
     # Individual graphics options, shown under the RENDIMIENTO preset.
     for key in GraphicsPrefs.FIELDS:
@@ -305,6 +318,10 @@ func _press_size() -> void:
     BattleViewMode.apply_interface_size(get_window())
     _refresh()
 
+func _press_language() -> void:
+    _display_saved = Language.choose(Language.CHOICES[(Language.CHOICES.find(Language.choice())+1)%Language.CHOICES.size()])
+    _refresh()
+
 func _press_graphics(key: String) -> void:
     if not key in GraphicsPrefs.FIELDS:
         return
@@ -372,6 +389,8 @@ func _refresh() -> void:
     var power: bool = category_index == 1
     setting_buttons["full_screen"].visible = display
     size_button.visible = display
+    language_button.visible = display
+    language_button.text = "IDIOMA / LANGUAGE   ·   %s" % Language.NAMES[Language.choice()]
     size_button.text = "TEXTOS Y BOTONES   ·   %s" % BattleViewMode.SIZE_NAMES[BattleViewMode.interface_size()]
     setting_buttons["minimap_enabled"].visible = display and not story
     setting_buttons["ranges"].visible = display and not story
@@ -495,7 +514,9 @@ func reflow_for_size(viewport: Vector2) -> void:
         graphics_buttons[key].add_theme_font_size_override(
             "font_size",12 if tiny else 16)
     size_button.custom_minimum_size.y = 44 if compact_landscape else 54
+    language_button.custom_minimum_size.y = size_button.custom_minimum_size.y
     size_button.add_theme_font_size_override("font_size",12 if tiny else 16)
+    language_button.add_theme_font_size_override("font_size",12 if tiny else 16)
     for key in setting_buttons:
         setting_buttons[key].custom_minimum_size.y = (
             44 if compact_landscape else 54)

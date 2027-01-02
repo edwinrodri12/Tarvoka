@@ -362,6 +362,7 @@ func _touch_feedback_up(button: Button) -> void:
 # Scope the engine's automatic Android Back exit to Main only. Other
 # scenes retain their previous policy until their own navigation is reviewed.
 func _enter_tree() -> void:
+    preload("res://scripts/lang/Language.gd").apply()
     if OS.get_name() == "Android":
         _acquire_system_back()
 
