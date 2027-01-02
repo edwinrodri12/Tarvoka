@@ -21,7 +21,7 @@ Qué falta para poder vender el juego. Parte de la rama `claude/f1-f2-fog-mobili
 | Interfaz y accesibilidad | 93 % | Lector de pantalla. La bandera ya avisa de las unidades en peligro a pantalla completa. Los tres tamaños de texto ya funcionan en todas las pantallas |
 | Idiomas | 95 % | Español e inglés: 4.017 textos y una prueba que avisa si falta alguno. Conviene que lo repase un lector nativo |
 | Música y efectos | 90 % | Música nueva de Codex incorporada (Pulso táctico, 43 pistas). Falta que Edwin la escuche y la apruebe, y confirmar los derechos de las tomas generadas con Sound |
-| Rendimiento y memoria | 90 % | Medir en el S23; tamaño del APK (133 MB). En ordenador no hay pausas al mover, disparar ni ver una unidad por primera vez, y la memoria no crece tras 30 rondas y 16 aperturas |
+| Rendimiento y memoria | 91 % | Medir en el S23, también batería y calor: el juego dibuja ahora 60 cuadros por segundo como máximo en pantallas de 120 Hz, y 30 mientras se piensa; tamaño del APK (133 MB). En ordenador no hay pausas al mover, disparar ni ver una unidad por primera vez, y la memoria no crece tras 30 rondas y 16 aperturas |
 | Guardado | 97 % | Probar en teléfonos reales la copia de uno a otro. Ya hay una ranura automática, cinco a mano y copia del progreso |
 | Originalidad y derechos | 70 % | Ver «Derechos» |
 | Google Play | 55 % | Ver «Google Play» |
@@ -60,7 +60,7 @@ Lista AW-01 a AW-30 de `GAME_DESIGN.md`. ✔ resuelta y con prueba automática; 
 | 07 Unidades inútiles | ✔ | Tres infanterías retiradas; tabla de fuerte y débil al comprar |
 | 08 Una estrategia domina | ◐ | La IA ya guarda para tanques. Falta medir con personas |
 | 09 Comandantes rotos | ◐ | Los ocho entre 45 % y 56 % de puntos en 448 partidas entre ordenadores. Falta medir con personas |
-| 10 Ventaja del que empieza | ✔ | En duelo: 3 órdenes al empezar y 300 créditos a quien responde; 50 % en 90 duelos. En 2 contra 2, quien empieza obtiene el 51 % en 64 partidas. Todos contra todos con cuatro: entre 24 % y 25 % de la riqueza por puesto en 40 partidas |
+| 10 Ventaja del que empieza | ✔ | En duelo: 3 órdenes al empezar y 300 créditos a quien responde; 50 % en 90 duelos. En 2 contra 2, quien empieza obtiene el 51 % en 64 partidas. En 3 contra 3 y 4 contra 4, 51 % y 50 % en 60 partidas de cada uno. Todos contra todos con cuatro: entre 24 % y 25 % de la riqueza por puesto en 40 partidas. Con 6 y 8 mandos las bases forman ahora un anillo: de 14,8 a 18,3 % y de 11 a 14,3 % por puesto |
 | 11 Bola de nieve | ◐ | Los poderes y la captura por turnos la frenan; sin medir aparte |
 | 12 Puntuación explotable | ✔ | Las misiones no se puntúan: se ganan o no |
 | 13 Tutorial restrictivo | ✔ | Academia de ocho lecciones en 3D, optativa |
@@ -104,6 +104,7 @@ Esta revisión no es asesoría legal. Antes de vender conviene que la vea un pro
 | Requisito | Situación |
 | --- | --- |
 | Android 16 (API 36) para juegos nuevos | Compilado con la versión actual y Godot 4.3, sin cambiar de motor ([compilación](https://github.com/edwinrodri12/Tarvoka/actions/runs/53272725048)). En un emulador de Android 16 se abre y responde al toque. Falta probarlo en un teléfono |
+| Salir del juego y volver | Corregida la pantalla negra que aparecía a veces: ninguna en 471 regresos en emulador, frente a 6 en 222 antes. Falta verlo en un teléfono |
 | Páginas de memoria de 16 KB | Bibliotecas recompiladas e incluidas en esa misma compilación. Falta probarlas en un equipo con páginas de 16 KB |
 | Formato AAB firmado con clave propia | El AAB ya se genera, con una clave de usar y tirar. Falta la clave definitiva, que debe crear y guardar Edwin |
 | Versión | Sigue en 0.1.0, código 1 |

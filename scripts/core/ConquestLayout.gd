@@ -50,6 +50,8 @@ const ALONE := {
 	Vector2i(40,30): {"own":["factory","armor_plant","artillery_depot","airbase","drone_center","city","city","city","city"], "infantry":5, "credits":1300}
 }
 const HOMES_PER_SIDE := {Vector2i(24,18):2, Vector2i(32,24):3, Vector2i(40,30):4, Vector2i(48,36):4}
+const CLEARING := 4 # How far from its place a home looks for room.
+const RING_EDGE := 3 # Rows between the top of the map and a home there.
 const PLANTS := ["factory","armor_plant","artillery_depot","drone_center","airbase"]
 
 # The home city: two rows of buildings and a street between them where the
@@ -121,6 +123,8 @@ static func fits(dims: Vector2i, homes: Array) -> bool:
 static func home(terrain: Array, index: int = 0, total: int = 1, rules: Dictionary = {}) -> Vector2i:
 	var dims: Vector2i = Rules.map_size(terrain)
 	var column: int = 1+int(rules.get("inset",0))
+	if total > 2 and rules.get("ring",false):
+		return _ring(dims,index,total,column)
 	if total > 1:
 		var row: int = int(round((float(index)+0.5)*float(dims.y)/float(total)-0.5))
 		return Vector2i(column,row)
@@ -129,6 +133,45 @@ static func home(terrain: Array, index: int = 0, total: int = 1, rules: Dictiona
 	var middle := Vector2i(1,int(dims.y/2)-1)
 	# The generated geography always keeps this column passable.
 	return middle if _land(terrain,middle) else Vector2i(1,Scenarios.scale_y(2,dims))
+
+# Everybody against everybody with six or eight: along the edges those in the
+# middle had a rival above and another below, nine cells away, and ended with
+# half of what the corners had. In a ring (this is its left half, three or four
+# homes from top to bottom) each one has two neighbours, all equally far.
+static func _ring(dims: Vector2i, index: int, total: int, column: int) -> Vector2i:
+	var wide: int = dims.x-1
+	var tall: int = dims.y-1
+	var at: Vector2i
+	if total == 3:
+		if index == 1:
+			return Vector2i(column,int(tall/2))
+		at = Vector2i(roundi((wide+column-tall/2.0+RING_EDGE)/3.0),RING_EDGE)
+	else:
+		var away: float = ((wide+tall)/2.0-column-RING_EDGE)/2.0
+		at = Vector2i(roundi((wide-away)/2.0),RING_EDGE) if index in [0,3] else Vector2i(column,roundi((tall-away)/2.0))
+	return at if index*2 < total else Vector2i(at.x,tall-at.y)
+
+# Away from the edges the land may be anything: the spot near the wished one
+# with most room for the home city and its army in one piece.
+static func _clearing(terrain: Array, ground: Dictionary, used: Dictionary, wish: Vector2i) -> Vector2i:
+	var half: int = int(Rules.map_size(terrain).x/2)
+	var best: Vector2i = wish
+	var best_score := FAR
+	for y in range(-CLEARING,CLEARING+1):
+		for x in range(-CLEARING,CLEARING+1):
+			var cell: Vector2i = wish+Vector2i(x,y)
+			if cell.x < 1 or cell.x >= half or not ground.has(cell) or used.has(cell) or not _land(terrain,cell):
+				continue
+			var score: int = (absi(x)+absi(y))*3
+			for row in range(-2,3):
+				for column in range(4):
+					var lot: Vector2i = cell+Vector2i(column,row)
+					if lot.x >= half or not ground.has(lot) or used.has(lot) or not _land(terrain,lot):
+						score += 2
+			if score < best_score:
+				best_score = score
+				best = cell
+	return best
 
 # Starting infantry of the left side: on the street of its home city.
 static func infantry(terrain: Array) -> Array[Vector2i]:
@@ -167,13 +210,16 @@ static func sites(terrain: Array) -> Array:
 
 # "homes" are the commands on the left and on the right side. Returns the
 # sites (those of a home city with its "seat": which one of that side) and
-# armies[side][seat], a list of cells.
-static func deployment(terrain: Array, homes: Array = [1,1], seed: int = 0, without: Array = []) -> Dictionary:
+# armies[side][seat], a list of cells. "ring" is for everybody against everybody.
+static func deployment(terrain: Array, homes: Array = [1,1], seed: int = 0, without: Array = [], ring: bool = false) -> Dictionary:
 	var dims: Vector2i = Rules.map_size(terrain)
 	var none := {"sites":[],"armies":[[[]],[[]]]}
 	if not Rules.valid_terrain(terrain) or not fits(dims,homes):
 		return none
 	var rules: Dictionary = plan(dims,seed)
+	if ring:
+		rules = rules.duplicate()
+		rules["ring"] = true
 	var upside: bool = turned(terrain)
 	var start: Vector2i = _ashore(terrain,home(terrain,0,1,rules))
 	var ground: Dictionary = Scenarios._geo_reachable_land(terrain,start)
@@ -188,6 +234,8 @@ static func deployment(terrain: Array, homes: Array = [1,1], seed: int = 0, with
 		var own: Array = needs["own"].filter(func(kind): return kind not in without)
 		for seat in range(homes[side]):
 			var center: Vector2i = home(terrain,seat,homes[side],rules)
+			if ring:
+				center = _clearing(terrain,ground,taken,center)
 			if not ground.has(center) or not _land(terrain,center):
 				center = _nearest(terrain,ground,taken,center) # Never on an islet.
 			var city: Array = _home_city(terrain,ground,taken,center,own)
@@ -252,6 +300,8 @@ static func _lanes(terrain: Array, ground: Dictionary, used: Dictionary, rules: 
 	var marches: Array = []
 	for lane in range(lanes):
 		var center: Vector2i = home(terrain,lane,lanes,rules)
+		if rules.get("ring",false):
+			center = _clearing(terrain,ground,{},center)
 		if not ground.has(center) or not _land(terrain,center):
 			center = _nearest(terrain,ground,{},center)
 		centers.append(center)
@@ -286,10 +336,14 @@ static func _lanes(terrain: Array, ground: Dictionary, used: Dictionary, rules: 
 		var houses: int = each-int(each/2) if stop == 0 else int(each/2)
 		for lane in range(lanes):
 			var town: Vector2i = _stop(region[lane],marches,lane,taken,goal,terrain,used)
+			# In a ring a house that falls far is made up for by the next one.
+			var owed := 0
 			for i in range(houses+(1 if not plant.is_empty() else 0)):
-				var cell: Vector2i = _beside(region[lane],marches[lane],town,goal,used,terrain,ground)
+				var cell: Vector2i = _beside(region[lane],marches[lane],town,goal-owed,used,terrain,ground)
 				if cell.x < 0:
 					break
+				if rules.get("ring",false):
+					owed = clampi(owed+int(marches[lane].get(cell,goal))-goal,-6,6)
 				taken[cell] = true
 				_place(left,used,cell,plant if i == 0 and not plant.is_empty() else "city",-1)
 	if "shipyard" not in without:

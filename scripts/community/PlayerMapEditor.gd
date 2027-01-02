@@ -397,7 +397,7 @@ func automatic_bases() -> bool:
 	elif range(size().y).any(func(y): return range(size().x).any(func(x): return data["terrain"][y][x] != data["terrain"][size().y-1-y][size().x-1-x])):
 		remark = "Las bases automáticas necesitan un mapa simétrico: usa antes «Copiar mitad»."
 		return false
-	var plan: Dictionary = Layout.deployment(data["terrain"],homes)
+	var plan: Dictionary = Layout.deployment(data["terrain"],homes,0,[],Map.free_for_all(data))
 	if plan["sites"].is_empty():
 		remark = "No hay terreno suficiente para las bases."
 		return false

@@ -41,6 +41,7 @@ func _match(format: String, dims: Vector2i, id: int, seed: int, biome: String) -
 		cells[site["pos"]] = true
 	var total: int = Commands.count(start["economy"])
 	var marches: Array = []
+	var homes: Array = []
 	var own: Array = []
 	for command in range(total):
 		var mine: Array = sites.filter(func(site): return Commands.of(site) == command)
@@ -50,6 +51,7 @@ func _match(format: String, dims: Vector2i, id: int, seed: int, biome: String) -
 		if capital.size() != 1:
 			return []
 		marches.append(Layout.march(terrain,capital[0]["pos"]))
+		homes.append(capital[0]["pos"])
 		for unit in start["units"]:
 			if Commands.of(unit) == command:
 				_check(int(marches[command].get(unit["pos"],99)) <= 14,"army of %d away from home in %s" % [command,name])
@@ -73,13 +75,21 @@ func _match(format: String, dims: Vector2i, id: int, seed: int, biome: String) -
 	var state: Dictionary = Session.start(start["units"],terrain,0,false,false,true,true,true)
 	state["economy"] = start["economy"]
 	_check(Codec.decode(Codec.encode(state)) == state,"save "+name)
-	return [closest,near,own,name]
+	var rivals: Array = []
+	for command in range(total):
+		var nearest := 999
+		for other in range(total):
+			if other != command:
+				nearest = mini(nearest,int(marches[command].get(homes[other],999)))
+		rivals.append(nearest)
+	return [closest,near,own,name,rivals]
 
 func _run() -> void:
 	for spec in [["2v2",Vector2i(24,18)],["ffa",Vector2i(24,18)],["3v3",Vector2i(32,24)],["ffa6",Vector2i(40,30)],["4v4",Vector2i(40,30)],["4v4",Vector2i(48,36)],["ffa8",Vector2i(48,36)]]:
 		var gap := 0.0
 		var march := 0.0
 		var played := 0
+		var crowd := 0.0
 		for id in [0,1,2,3,Scenarios.GEOGRAPHIC_SCENARIO_ID]:
 			for biome in (["temperate"] if id != Scenarios.GEOGRAPHIC_SCENARIO_ID else Scenarios.GEOGRAPHY_BIOMES):
 				for seed in ([0] if id != Scenarios.GEOGRAPHIC_SCENARIO_ID else [7,5000]):
@@ -93,7 +103,12 @@ func _run() -> void:
 					_check(result[1].max()-result[1].min() <= 5.0,"march %s in %s" % [result[1],result[3]])
 					gap += result[0].max()-result[0].min()
 					march += result[1].max()-result[1].min()
+					crowd += float(result[4].max())/result[4].min()
 		_check(gap/played <= 1.0 and march/played <= 1.6,"%s on average: towns %.2f, march %.2f" % [spec,gap/played,march/played])
+		if spec[0] in ["ffa6","ffa8"]:
+			# Everybody against everybody in a ring: nobody squeezed between two.
+			_check(crowd/played <= 1.3,"%s: the nearest rival of one is %.2f times nearer than that of another" % [spec,crowd/played])
+			print("RING %s: nearest rival, the luckiest against the unluckiest %.2f" % [spec,crowd/played])
 		print("FAIR %s: %d maps, average difference of %.2f buildings and %.2f of march" % [spec,played,gap/played,march/played])
 	# Fewer against more still opens, with the buildings of both sides mirrored.
 	for spec in [["1v2",Vector2i(24,18)],["1v3",Vector2i(40,30)],["2v3",Vector2i(40,30)],["3v4",Vector2i(48,36)]]:

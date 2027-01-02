@@ -55,7 +55,7 @@ static func deploy_format(format: String, terrain: Array, all_human: bool = fals
     if format.is_empty() or not Rules.valid_terrain(terrain) or not available_format(format,dims):
         return empty
     var sides: Array = Commands.FORMATS[format]["sides"]
-    var plan: Dictionary = Layout.deployment(terrain,homes(format),seed,without)
+    var plan: Dictionary = Layout.deployment(terrain,homes(format),seed,without,Commands.FORMATS[format].get("free",false))
     if plan["sites"].is_empty():
         return empty
     var seats: Array = [[],[]]
