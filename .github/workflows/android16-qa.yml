@@ -214,6 +214,7 @@ jobs:
           timeout 1200s "$GODOT" --headless --path . --export-debug Android build/android16/emulator.apk 2>&1 | tee /tmp/export.log
           if grep -E 'ERROR:|BUILD FAILED|Assertion failed' /tmp/export.log; then exit 1; fi
           sudo chmod 666 /dev/kvm
+          python3 -m pip install -q Pillow==11.3.0
       - name: Play it on Android 16
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -223,7 +224,7 @@ jobs:
           profile: pixel_4
           ram-size: 4096M
           disk-size: 4096M
-          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
           script: bash tools/qa/android16_smoke.sh build/android16/emulator.apk build/android16/emulator
       - uses: actions/upload-artifact@v4
         if: always()
