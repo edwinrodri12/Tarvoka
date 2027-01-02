@@ -12,6 +12,7 @@ const Domains = preload("res://scripts/core/Domains.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
+const Landmarks = preload("res://scripts/ui/MissionLandmarks3D.gd")
 const FIELD_OF_VIEW := 34.0
 # The land that goes on around the map, until the haze covers it.
 const BEYOND := 90.0
@@ -241,8 +242,10 @@ func show_at(seconds: float) -> void:
 	while index < takes.size()-1 and left > takes[index]["part"]:
 		left -= takes[index]["part"]
 		index += 1
-	_now = index
 	var take: Dictionary = takes[index]
+	if index != _now: # Behind the blink: the signs face whoever looks at them.
+		_face((take["turn"]+take["turned"])*0.5+PI)
+	_now = index
 	var along: float = clampf(left/take["part"],0.0,1.0)
 	# It never stops, and it starts and ends softly.
 	var soft: float = lerpf(along,smoothstep(0.0,1.0,along),0.5)
@@ -253,6 +256,10 @@ func show_at(seconds: float) -> void:
 	var camera: Camera3D = _board.camera
 	camera.position = look-Vector3(sin(turn)*cos(high),-sin(high),cos(turn)*cos(high))*away
 	camera.look_at(look,Vector3.UP)
+
+func _face(heading: float) -> void:
+	if is_instance_valid(_board.landmarks):
+		Landmarks.place(_board.landmarks,_board.cells,heading)
 
 # The place that this take is about, where it is seen: [name, point from 0 to 1,
 # how much of it is there]. Empty when there is none.
@@ -284,5 +291,6 @@ func stop() -> void:
 		_board.actions.motion_effects.clear()
 		_board.motion._headings = _headings
 		_dress(false)
+		_face(_board._heading())
 	_board = null
 	_scene = null

@@ -32,6 +32,8 @@ func _look(board: Control) -> Dictionary:
 	for node in board.scene.get_children():
 		if str(node.name).begins_with("Unidad3D_"):
 			units[str(node.name)] = [node.transform,node.visible]
+	for node in board.landmarks.get_children():
+		units[str(node.name)] = [node.transform,node.visible]
 	return {"projection":camera.projection,"camera":camera.transform,"size":camera.size,"scene":board.scene.transform,
 		"sky":env.background_color,"fog":env.fog_enabled,"units":units,"children":board.scene.get_child_count(),
 		"cues":board.actions.motion_effects.size(),"field":board._saved_field.duplicate(true)}
@@ -113,6 +115,9 @@ func _run() -> void:
 			film.show_at(passage._flight*i/40.0)
 			var eye: Vector3 = board.camera.position
 			check(eye.y > 2.5 and eye.is_finite(),"camera over the land in %d" % number)
+			# What the mission names has its front towards the camera of the take.
+			for piece: Node3D in board.landmarks.get_children():
+				check((piece.basis.z*Vector3(1,0,1)).dot(board.camera.basis.z*Vector3(1,0,1)) > 0.0,"%s faces the camera in %d" % [piece.name,number])
 		await _settle(3)
 		if number == 1:
 			# To the end by itself.
