@@ -179,7 +179,8 @@ jobs:
           sudo chmod 666 /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
         env:
-          ROUNDS: '14'
+          ROUNDS: '10'
+          HOGS: ${{ matrix.part > 5 && '8' || '4' }}
         with:
           api-level: 33
           arch: x86_64

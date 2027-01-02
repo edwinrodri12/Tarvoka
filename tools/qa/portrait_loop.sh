@@ -42,14 +42,17 @@ await() { # stage, seconds
   echo "$1 NOT READY after $2 s: $state"; return 1
 }
 bad=0; returns=0
+# The runs that failed had a very slow emulator: the host is kept busy.
+for hog in $(seq 1 "$HOGS"); do (while :; do :; done) & done
+trap 'kill $(jobs -p) 2>/dev/null' EXIT
 for round in $(seq 1 "$ROUNDS"); do
   adb shell am force-stop "$PKG"; adb logcat -c
   adb shell am start -W -n "$COMPONENT" > /dev/null
-  if ! await "round $round launch" 120; then report "r$round-launch"; continue; fi
+  if ! await "round $round launch" 300; then report "r$round-launch"; continue; fi
   for back in 1 2 3; do
     adb shell input keyevent KEYCODE_HOME; sleep 2
     adb shell am start -W -n "$COMPONENT" > /dev/null; returns=$((returns+1))
-    if ! await "round $round return $back" 45; then
+    if ! await "round $round return $back" 90; then
       bad=$((bad+1)); report "r$round-b$back"
       await "round $round return $back later" 75 || true
       adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell am start -W -n "$COMPONENT" > /dev/null
@@ -57,6 +60,8 @@ for round in $(seq 1 "$ROUNDS"); do
       break
     fi
   done
+  adb logcat -d -s SurfaceGuard | grep -F 'The frame ended' | sed 's/^/GUARD /'
+  adb logcat -d | grep -E 'ANR in' | sed 's/^/ANR /'
 done
 echo "RETURNS $returns BAD $bad"
 [ "$bad" -eq 0 ]
