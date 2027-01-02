@@ -7,6 +7,8 @@ mkdir -p "$out"
 adb shell wm size 1080x2316
 adb shell wm density 420
 adb install --no-streaming "$apk"
+# The notice of Android about full screen would take every touch.
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb logcat -c
 trap 'adb logcat -d -v brief > "$out/logcat.txt" 2>/dev/null || true' EXIT
 shot() { adb exec-out screencap -p > "$out/$1.png"; test -s "$out/$1.png"; }
@@ -18,8 +20,12 @@ size="$(python3 -c 'import struct,sys; d=open(sys.argv[1],"rb").read(24); print(
 read -r w h <<< "$size"
 echo "screen ${w}x${h}"; test "$w" -gt "$h"
 tap() { adb shell input tap $((w*$1/1000)) $((h*$2/1000)); }
-tap "${TAP_X:-500}" "${TAP_Y:-500}"; sleep 12; alive tap; shot 2-after-tap
-adb shell input keyevent KEYCODE_BACK; sleep 6; alive back; shot 3-after-back
+same() { cmp -s "$out/$1.png" "$out/$2.png"; }
+# Settings, in the home menu; and Back to it.
+tap "${TAP_X:-200}" "${TAP_Y:-675}"; sleep 12; alive tap; shot 2-after-tap
+if same 1-home 2-after-tap; then echo "The touch did nothing" >&2; exit 1; fi
+adb shell input keyevent KEYCODE_BACK; sleep 8; alive back; shot 3-after-back
+if same 2-after-tap 3-after-back; then echo "Back did nothing" >&2; exit 1; fi
 front || { echo 'Back closed the game' >&2; exit 1; }
 adb shell input keyevent KEYCODE_HOME; sleep 4
 adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1
