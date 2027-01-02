@@ -55,6 +55,18 @@ def back_activity(text):
 \t\t}""")
 
 
+def surface_activity(text):
+    """Godot 4.3 may come back black from the background: see SurfaceGuard.java."""
+    need("onResume" not in text and "SurfaceGuard" not in text, "Unexpected existing resume override")
+    return replace_once(text, r"^\}[ \t]*$", """
+\t@Override
+\tpublic void onResume() {
+\t\tsuper.onResume();
+\t\tSurfaceGuard.watch(getWindow().getDecorView());
+\t}
+}""")
+
+
 def preset(text, variant):
     v = VARIANTS[variant]
     need(text.count("[preset.0]") == 1 and not re.search(r"^\[preset\.[1-9]", text, re.M), "Expected one Android preset")
@@ -93,9 +105,12 @@ def project(root, template, natives):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(z.read(i))
     for name, change in (("config.gradle", config), ("gradle/wrapper/gradle-wrapper.properties", wrapper),
-                         ("AndroidManifest.xml", back_manifest), ("src/com/godot/game/GodotApp.java", back_activity)):
+                         ("AndroidManifest.xml", back_manifest), ("src/com/godot/game/GodotApp.java", back_activity),
+                         ("src/com/godot/game/GodotApp.java", surface_activity)):
         path = build / name
         path.write_text(change(path.read_text(encoding="utf-8")), encoding="utf-8")
+    guard = "SurfaceGuard.java"
+    (build / "src/com/godot/game" / guard).write_bytes((Path(__file__).resolve().parent / "android" / guard).read_bytes())
     (build / "gradlew").chmod(0o755)
     (build / ".gdignore").write_text("")
     (build.parent / ".build_version").write_text("4.3.stable\n")

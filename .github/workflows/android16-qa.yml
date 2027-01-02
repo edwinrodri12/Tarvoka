@@ -9,6 +9,7 @@ on:
     paths:
       - ".github/workflows/android16-qa.yml"
       - "tools/prepare_android16.py"
+      - "tools/android/**"
       - "tools/prepare_android_api36_lab.py"
       - "tools/prepare_godot43_16k.py"
       - "tools/qa/android16_smoke.sh"

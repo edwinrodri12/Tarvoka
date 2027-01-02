@@ -55,6 +55,14 @@ class Android16(unittest.TestCase):
         self.assertEqual(java.count("GodotApp.super.onBackPressed();"), 1)
         self.assertRaises(ValueError, tool.back_activity, java)
 
+    def test_return_from_background(self):
+        java = tool.surface_activity(tool.back_activity(ACTIVITY))
+        self.assertEqual(java.count("SurfaceGuard.watch(getWindow().getDecorView());"), 1)
+        self.assertEqual(java.count("{"), java.count("}"))
+        self.assertRaises(ValueError, tool.surface_activity, java)
+        guard = (Path(tool.__file__).resolve().parent / "android" / "SurfaceGuard.java").read_text(encoding="utf-8")
+        self.assertTrue(guard.startswith("package com.godot.game;"))
+
 
 if __name__ == "__main__":
     unittest.main()
