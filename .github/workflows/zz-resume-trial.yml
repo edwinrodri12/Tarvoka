@@ -1,0 +1,113 @@
+name: TARVOKA resume trial fixed
+on:
+  push:
+    branches: ['qa/volver-al-juego-arreglo-20270102']
+permissions:
+  contents: read
+env:
+  NDK_VERSION: 28.1.13356709
+  GODOT: /tmp/Godot_v4.3-stable_linux.x86_64
+jobs:
+  build-once:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Official Godot 4.3, its Android project and the API 36 SDK
+        run: |
+          set -euo pipefail
+          df -h / | tail -1
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;$NDK_VERSION"
+          base=https://github.com/godotengine/godot-builds/releases/download/4.3-stable
+          cd /tmp
+          curl -fsSL --retry 3 "$base/SHA512-SUMS.txt" -o SHA512-SUMS.txt
+          for name in Godot_v4.3-stable_linux.x86_64.zip Godot_v4.3-stable_export_templates.tpz; do
+            curl -fsSL --retry 3 "$base/$name" -o "$name"
+            grep -E "  $name\$" SHA512-SUMS.txt | sha512sum -c -
+          done
+          unzip -q Godot_v4.3-stable_linux.x86_64.zip
+          chmod +x "$GODOT"
+          templates="$HOME/.local/share/godot/export_templates/4.3.stable"
+          mkdir -p "$templates" "$HOME/.config/godot"
+          unzip -p Godot_v4.3-stable_export_templates.tpz templates/android_source.zip > "$templates/android_source.zip"
+          rm Godot_v4.3-stable_export_templates.tpz
+          echo 4.3.stable > "$templates/version.txt"
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/java_sdk_path = "%s"\nexport/android/android_sdk_path = "%s"\n' "$JAVA_HOME" "$ANDROID_HOME" > "$HOME/.config/godot/editor_settings-4.3.tres"
+          keytool -genkeypair -keystore /tmp/lab.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -storepass android -keypass android -dname "CN=TARVOKA disposable laboratory" > /dev/null 2>&1
+      - name: Import the game and bake its sounds and atlas
+        run: |
+          set -euo pipefail
+          timeout 120s "$GODOT" --headless --path . --script res://tools/export_unit_atlas.gd
+          timeout 180s "$GODOT" --headless --path . --script res://tools/bake_sfx_bank.gd
+          test -s assets/generated/sfx_pcm_v32/manifest.json
+          timeout 420s "$GODOT" --headless --editor --path . --import --quit 2>&1 | tee /tmp/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/import.log; then exit 1; fi
+          mkdir -p build/android16
+          cp export_presets.cfg /tmp/original-presets.cfg
+      - name: Emulator APK with the guard
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/lab.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          set -euo pipefail
+          python3 tools/prepare_android16.py project --root . --template "$HOME/.local/share/godot/export_templates/4.3.stable/android_source.zip" --out build/android16/project.json
+          cat android/build/src/com/godot/game/GodotApp.java
+          python3 tools/prepare_android16.py preset --source /tmp/original-presets.cfg --variant emulator --out export_presets.cfg
+          timeout 1200s "$GODOT" --headless --path . --export-debug Android build/android16/emulator.apk 2>&1 | tee /tmp/export.log
+          if grep -E 'ERROR:|BUILD FAILED|Assertion failed' /tmp/export.log; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guarded-apk
+          path: build/android16/emulator.apk
+          retention-days: 3
+
+  resume:
+    needs: build-once
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: guarded-apk
+          path: build
+      - run: |
+          python3 -m pip install Pillow==11.3.0
+          sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          CYCLES: '60'
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash tools/qa/resume_loop.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: resume-${{ matrix.part }}
+          path: artifacts/resume/
+          if-no-files-found: warn
+          retention-days: 7
