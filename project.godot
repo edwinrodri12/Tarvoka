@@ -24,6 +24,8 @@ window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
 [rendering]
+
+limits/opengl/max_renderable_lights=2
 ; Android export requires mobile ETC2/ASTC texture import.
 textures/vram_compression/import_etc2_astc=true
 renderer/rendering_method="gl_compatibility"
