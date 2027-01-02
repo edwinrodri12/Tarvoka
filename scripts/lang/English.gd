@@ -4029,4 +4029,5 @@ static func texts() -> Dictionary:
 		"A LA MISIÓN": "TO THE MISSION",
 		"BATALLA RÁPIDA": "QUICK BATTLE",
 		"RIVAL · %s": "RIVAL · %s",
+		"tierra baja": "low ground",
 	}

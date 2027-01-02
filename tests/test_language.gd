@@ -42,6 +42,20 @@ func _go() -> void:
 	_say(words,"tanque","tank")
 	_say(words,"Algo sin traducir","Algo sin traducir")
 	_say(words,"12 / 40","12 / 40")
+	# A text written to be joined to another one is found beside it.
+	words = Words.new()
+	words.learn({"Hola":"Hello","Nivel %s":"Level %s","Nivel máximo · ":"Maximum level · "," · RONDA %d/%d":" · ROUND %d/%d","¡ROTA! · ":"BROKEN! · "," | Sin ver":" | Unseen"})
+	_say(words,"Hola · RONDA 1/25","Hello · ROUND 1/25")
+	_say(words,"Nivel máximo · Hola","Maximum level · Hello")
+	_say(words,"Nivel 3","Level 3")
+	_say(words,"¡ROTA! · Hola","BROKEN! · Hello")
+	_say(words,"Hola | Sin ver","Hello | Unseen")
+	words = Words.new()
+	words.learn(load(Language.TEXTS[Language.ENGLISH]).texts())
+	for joined: String in ["TU TURNO · RONDA 1/25","Cancelar · Sin explorar","Cancelar · Fuera de visión actual","Cancelar | Victoria pendiente de respuesta","Cancelar · 7 en peligro o sin recursos","NUEVA UNIDAD · Cancelar","MISIÓN INCOMPLETA · Cancelar","Cancelar · altura: +1 ATQ contra tierra baja","¡DESTRUIDA! · Cancelar"]:
+		var shown: String = words.say(joined)
+		for left: String in ["RONDA","explorar","visión","Victoria","peligro","UNIDAD","INCOMPLETA","tierra","DESTRUIDA","Cancelar"]:
+			_check(not shown.contains(left),"queda en español: %s -> %s" % [joined,shown])
 	_check(Language.current() == Language.SPANISH,"una prueba empieza en español")
 	_check(TranslationServer.get_loaded_locales().is_empty(),"en español no hay ninguna capa")
 	# Every translation keeps the gaps of its text.

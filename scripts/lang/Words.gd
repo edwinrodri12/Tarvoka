@@ -4,6 +4,8 @@ extends Translation
 const PLACE := "%[+\\-0]*\\d*(?:\\.\\d+)?[sdfcx]|%%"
 # What the game puts between texts that were written apart.
 const JOINTS := "\\s*\\n\\s*|\\s+[·|—/▸→+]\\s+|\\s{2,}|[.:;,!?] +|\\s*\\(|\\)|^[·•●|✓★✔⚑⚠◈▶✦‹+\\-] *| *[✓★»›]$| / "
+# Those of them that can be left at an end of a text written to be joined.
+const MARKS := " ·|—/▸→"
 # A piece is looked for over this many joints at most.
 const REACH := 14
 const KEPT := 6000
@@ -31,6 +33,7 @@ func learn(texts: Dictionary) -> void:
 	for source: String in texts:
 		var target: String = texts[source]
 		_keep(source,target)
+		_learn_joined(source,target)
 		var bare := source.strip_edges()
 		if bare != source and not texts.has(bare):
 			_keep(bare,target.strip_edges())
@@ -43,6 +46,11 @@ func learn(texts: Dictionary) -> void:
 				_keep(source,target)
 		if source.contains("%"):
 			_learn_pattern(source,target)
+		# " · RONDA %d": the mark only joins it to the text beside it.
+		var alone := _unjoined(source)
+		var said := _unjoined(target)
+		if alone != source and alone.length() > 2 and not said.is_empty() and alone.count("%") == said.count("%"):
+			parts[alone] = said
 		for cut: String in [". ","; ",": "," · ","\n"]:
 			_cut(source,target,cut,parts)
 	for source: String in parts:
@@ -60,6 +68,17 @@ func learn(texts: Dictionary) -> void:
 			by_word[key].append(i)
 		else:
 			by_word[key] = [i]
+
+# "Nivel máximo · " and whatever follows: longer than "Nivel %s", so it wins.
+# Not with gaps of its own: it would take texts that are known as one.
+func _learn_joined(source: String, target: String) -> void:
+	if source.contains("%"):
+		return
+	if source.ends_with(" ") and source.strip_edges().right(1) in MARKS and target.ends_with(" "):
+		_learn_pattern(source+"%s",target+"%s",true)
+
+static func _unjoined(text: String) -> String:
+	return text.lstrip(MARKS).rstrip(MARKS)
 
 # The game also shows one sentence of a text, or puts others between them.
 func _cut(source: String, target: String, cut: String, parts: Dictionary) -> void:

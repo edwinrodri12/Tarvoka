@@ -19,7 +19,7 @@ Qué falta para poder vender el juego. Parte de la rama `claude/f1-f2-fog-mobili
 | Juego por internet | 10 % | Servidor, cuentas, coste y privacidad; necesita decisión |
 | Unidades, edificios y biomas | 95 % | Revisión visual final en el S23 |
 | Interfaz y accesibilidad | 93 % | Lector de pantalla. La bandera ya avisa de las unidades en peligro a pantalla completa. Los tres tamaños de texto ya funcionan en todas las pantallas |
-| Idiomas | 95 % | Español e inglés: 4.026 textos y una prueba que avisa si falta alguno. Conviene que lo repase un lector nativo |
+| Idiomas | 95 % | Español e inglés: 4.027 textos y una prueba que avisa si falta alguno. Conviene que lo repase un lector nativo |
 | Música y efectos | 90 % | Música nueva de Codex incorporada (Pulso táctico, 43 pistas). Falta que Edwin la escuche y la apruebe, y confirmar los derechos de las tomas generadas con Sound |
 | Rendimiento y memoria | 91 % | Medir en el S23, también batería y calor: el juego dibuja ahora 60 cuadros por segundo como máximo en pantallas de 120 Hz, y 30 mientras se piensa; tamaño del APK (133 MB). En ordenador no hay pausas al mover, disparar ni ver una unidad por primera vez, y la memoria no crece tras 30 rondas y 16 aperturas |
 | Guardado | 97 % | Probar en teléfonos reales la copia de uno a otro. Ya hay una ranura automática, cinco a mano y copia del progreso |
@@ -121,8 +121,8 @@ No ha hecho falta cambiar de motor. El APK normal que se entrega para probar sig
 3. Juego por internet: salir solo con Wi-Fi o contratar servidor. Recomiendo salir con Wi-Fi.
 4. Derechos de los retratos, emblemas y nombre.
 5. Escuchar y aprobar las 43 pistas nuevas; la aprobación de las dos anteriores no vale para estas.
-6. Teléfonos antiguos con OpenGL ES 3.0: la batalla sale en negro en el emulador. Puede ser un límite propio de ese emulador; hace falta un teléfono antiguo para saberlo. Otra salida es exigir ES 3.1.
-7. Unir el PR 1867.
+6. Teléfonos antiguos con OpenGL ES 3.0: la batalla sale en negro en el emulador, pero ahí tampoco se ve un proyecto vacío de Godot, así que no lo causa el juego. Hace falta un teléfono antiguo para saber si funciona. Otra salida es exigir ES 3.1.
+7. PR 1867: unido a la rama de integración el 2-ene. Falta decidir cuándo pasa a `main`.
 8. Anuncios: cada 2 o cada 3 misiones (ahora 3), si también salen en Wi-Fi (ahora no) y con qué cuenta. Ver [VENTA_43.md](VENTA_43.md).
 9. Aprobar el final del capítulo 50 y elegir qué es Nudo Ocho: «El relevo», «La reserva» o «La copia» (`CAMPAIGN_STORY_50.md`, 5.1).
 10. Si la letra GRANDE debe venir puesta en los teléfonos.

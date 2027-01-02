@@ -451,7 +451,7 @@ Dificultad medida con partidas aleatorias guiadas (victorias sin refuerzos → c
 - **Duelo por Wi-Fi.** Si se cierra el juego que creó la partida, el duelo se recupera desde Online con el mismo código. También se puede jugar en un mapa propio de dos mandos. Ver [ONLINE_WIFI_43.md](ONLINE_WIFI_43.md).
 - **APK de 4eeebe4c3.** No llegó a generarse: la auditoría encontró scripts de taller de la base aérea y la naval, que dependían de otro ya excluido. El juego no los usa, porque carga los modelos ya horneados de `assets/buildings/finished`. Los 23 quedan fuera del APK y la auditoría los rechaza.
 - **Costas.** Las puntas de tierra rodeadas de agua terminan en curva; antes un islote parecía una caja en el mar. Vale para todos los biomas y modos. Las carreteras conservan sus extremos rectos por los puentes (`test_coast_corners`).
-- **Batalla en negro con OpenGL ES 3.0 (`pending-orders`): sin resolver.**
+- **Batalla en negro con OpenGL ES 3.0 (`pending-orders`): el fallo sale también sin el juego.** El 2-ene, un proyecto vacío de Godot 4.3 con un cubo ([ejecución 53343406587](https://github.com/edwinrodri12/Tarvoka/actions/runs/53343406587)) da el mismo error de 261 uniforms con SwiftShader y ES 3.0, con luz y sin ella, y el cubo no se ve. Con lavapipe y ES 3.1 se ve y no hay errores. No lo causa TARVOKA; es de Godot con ese emulador. Sigue sin comprobarse en un teléfono antiguo real.
   - Intento descartado: bajar `max_renderable_lights` de 32 a 16. En `21a09ec5` (run 51587684448, intento 2) siguen 49 errores `Fragment shader active uniforms exceed GL_MAX_FRAGMENT_UNIFORM_VECTORS (261)`, un `Scudo OOM` y la pantalla en negro. El cambio se retiró.
   - Intento descartado el 2-ene: bajarlo a 2. En la rama de ensayo `qa/es30-luces-20270102` (run 53269474824) siguen los mismos errores (142 apariciones en el logcat) y la batalla no aparece. El número de luces no es la causa; el juego no cambia.
   - En ese mismo intento pasan `active-battle` y `lifecycle`, normal y offline, con OpenGL ES 3.1.
@@ -697,9 +697,11 @@ Tocar una unidad, elegir destino y confirmar rehacía casi todo, aunque no hubie
 - **Ficha de la unidad elegida.** A pantalla completa salía siempre abajo a la izquierda: con el ejército en esa esquina tapaba la unidad, sus vecinas y las casillas a las que podía ir. Ahora ocupa, de tres sitios libres, el que menos tapa, y se queda en el de siempre si no estorba. No se mueve al arrastrar el mapa (`Battle3DMapView._seat_unit_card`). Prueba: `test_unit_card_place.gd`.
 - **Repaso de pantallas.** Menús, ajustes, créditos, arsenal, editor, batalla, centro de mando y resultado, en español y en inglés con la letra mayor: nada se sale. Corregidos en inglés «RIVAL: · Scarlet Pact», un nombre de escenario cortado y «Turn Northern Alliance» (este último, después del APK de `ad325b447`). CI de `ad325b447`: 155 en verde, 2 omitidos y los 3 fallos conocidos.
 - **Sin comprobar.** Nada de esto se ha visto en un teléfono real.
+- **Inglés en textos unidos.** «YOUR TURN · RONDA 1/25» salía a medias: el motor no reconocía un texto escrito para unirse a otro. Pasaba en unos 20 («Sin explorar», «Ayer», «NUEVA UNIDAD», «MISIÓN INCOMPLETA»…). Corregido en `Words.gd` y vigilado en `test_language`. Entrará en el próximo APK; el de `ad325b447` no lo lleva.
 
 **Punto exacto de continuación:**
 1. Leer lo que cuente Edwin de su prueba en el S23 y corregirlo antes que nada: escenas de la historia, inglés, pausas, batería, memoria, mapas grandes y Wi-Fi con dos teléfonos.
 2. Mirar la CI de esta rama: solo se esperan 3 fallos conocidos (`build` de páginas 3D, `native` M04 y `pending-orders`).
-3. Seguir el orden de «Cuánto falta» y «Decisiones que necesita Edwin» en [AUDITORIA_COMERCIAL_43.md](AUDITORIA_COMERCIAL_43.md). El PR 1867 no se fusiona sin su permiso expreso.
-4. Batalla en negro con OpenGL ES 3.0: solo vista en un emulador.
+3. Seguir el orden de «Cuánto falta» y «Decisiones que necesita Edwin» en [AUDITORIA_COMERCIAL_43.md](AUDITORIA_COMERCIAL_43.md). El PR 1867 se fusionó el 2-ene en `integration/qa-playable-43-b24c4c4` (`2ba897c59`) con permiso de Edwin; `main` no cambió. Lo nuevo de esta rama necesita otro PR y otro permiso.
+4. OpenGL ES 3.0: probar en un teléfono antiguo. En el emulador falla hasta un proyecto vacío.
+5. Android 16: la prueba del emulador recorre portada, ajustes, Atrás y vuelta al juego; ninguna batalla.
