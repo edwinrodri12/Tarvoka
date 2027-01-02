@@ -21,11 +21,22 @@ read -r w h <<< "$size"
 echo "screen ${w}x${h}"; test "$w" -gt "$h"
 tap() { adb shell input tap $((w*$1/1000)) $((h*$2/1000)); }
 same() { cmp -s "$out/$1.png" "$out/$2.png"; }
+# Another picture than $1, kept as $2. The emulator draws without a graphics
+# card and can be slow: up to 30 seconds more, and it says how many it took.
+changed() {
+  for late in $(seq 0 3 30); do
+    shot "$2"
+    if ! same "$1" "$2"; then echo "$2: ${late} s late"; return 0; fi
+    sleep 3
+  done
+  adb logcat -d -v brief | grep -iE "godot|$pkg|input" | tail -40 >&2 || true
+  return 1
+}
 # Settings, in the home menu; and Back to it.
-tap "${TAP_X:-200}" "${TAP_Y:-675}"; sleep 12; alive tap; shot 2-after-tap
-if same 1-home 2-after-tap; then echo "The touch did nothing" >&2; exit 1; fi
-adb shell input keyevent KEYCODE_BACK; sleep 8; alive back; shot 3-after-back
-if same 2-after-tap 3-after-back; then echo "Back did nothing" >&2; exit 1; fi
+tap "${TAP_X:-200}" "${TAP_Y:-675}"; sleep 12; alive tap
+changed 1-home 2-after-tap || { echo "The touch did nothing" >&2; exit 1; }
+adb shell input keyevent KEYCODE_BACK; sleep 8; alive back
+changed 2-after-tap 3-after-back || { echo "Back did nothing" >&2; exit 1; }
 front || { echo 'Back closed the game' >&2; exit 1; }
 adb shell input keyevent KEYCODE_HOME; sleep 4
 adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1

@@ -4027,4 +4027,5 @@ static func texts() -> Dictionary:
 		" Quien responde empieza con %d de señal.": " Whoever replies starts with %d signal.",
 		" En este tamaño empieza además con %d de señal.": " On this size they also start with %d signal.",
 		"A LA MISIÓN": "TO THE MISSION",
+		"BATALLA RÁPIDA": "QUICK BATTLE",
 	}

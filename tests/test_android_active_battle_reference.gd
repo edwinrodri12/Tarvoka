@@ -69,6 +69,7 @@ func _run() -> void:
     root.content_scale_size = Vector2i(1520,720)
     root.size = Vector2i(1520,720)
     ViewMode.play_as_player() # The whole screen, as every game on a phone.
+    ViewMode.plain_battle = true # As the package made for these tests.
     var scene: PackedScene = load("res://scenes/Main.tscn")
     var screen: Control = scene.instantiate()
     root.add_child(screen)

@@ -568,6 +568,14 @@ func apply_defaults() -> void:
     select_army(FULL_ARMY)
     _changed()
 
+func quick_choices(factions: Dictionary) -> void:
+    apply_defaults()
+    set_factions(factions)
+    _select_size(MapPreview.SIZES.find(Vector2i(16,12)))
+    size_lock.set_pressed_no_signal(true)
+    _generate_map()
+    size_lock.set_pressed_no_signal(false)
+
 func select_army(id: int) -> void:
     roster_picker.select(maxi(0,roster_picker.get_item_index(id)))
 

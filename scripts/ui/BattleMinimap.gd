@@ -17,6 +17,8 @@ const ThreatPainter = preload("res://scripts/ui/ThreatAwarenessPainter.gd")
 const ComparisonPainter = preload("res://scripts/ui/DestinationComparisonPainter.gd")
 const CampOverlay = preload("res://scripts/ui/CampMapOverlay.gd")
 
+const Relief = preload("res://scripts/ui/ReliefMap.gd")
+
 const PROJECTION_CACHE_META := &"_tarvoka_minimap_projection_cache"
 
 var board: Control = null
@@ -27,6 +29,7 @@ var shared_projection_reuse_count := 0
 var last_state_hash := -1
 var cached_snapshot: Dictionary = {}
 var terrain_texture: Texture2D = null
+var relief := Relief.new() # The same tiles, drawn under the marks.
 var cache_rebuild_count := 0
 var cache_reuse_count := 0
 var terrain_raster_count := 0 # Actual ImageTexture allocations.
@@ -34,6 +37,10 @@ var terrain_raster_reuse_count := 0 # Reused across changed snapshots.
 # Optional grid-space footprint from a separate read-only 3D camera.
 var _projected_viewport_enabled := false
 var _projected_viewport := PackedVector2Array()
+
+func _init() -> void:
+    relief.show_behind_parent = true
+    add_child(relief)
 
 func _ready() -> void:
     custom_minimum_size = Vector2(220, 138)
@@ -329,11 +336,12 @@ func _draw() -> void:
     if bounds.size.x <= 0:
         return
     var tile := bounds.size / Vector2(dims)
-    draw_rect(Rect2(Vector2.ZERO,size),Color("#0B1821"))
-    if terrain_texture != null:
-        # One draw command instead of up to 1,200 tiled rectangles; camera
-        # movement only changes the viewport outline and existing markers.
-        draw_texture_rect(terrain_texture,bounds,false)
+    # One draw command instead of up to 1,200 tiled rectangles; camera
+    # movement only changes the viewport outline and existing markers.
+    relief.chart_known(data,terrain_texture,bounds)
+    for edge in [Rect2(0,0,size.x,bounds.position.y),Rect2(0,bounds.end.y,size.x,size.y-bounds.end.y),
+            Rect2(0,bounds.position.y,bounds.position.x,bounds.size.y),Rect2(bounds.end.x,bounds.position.y,size.x-bounds.end.x,bounds.size.y)]:
+        draw_rect(edge,Color("#0B1821"))
     for site in data["sites"]:
         var pos: Vector2 = bounds.position+(Vector2(site["pos"])+Vector2(0.5,0.5))*tile
         var owner: int = int(site["owner"])

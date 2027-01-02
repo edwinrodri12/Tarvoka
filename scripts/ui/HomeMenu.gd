@@ -4,6 +4,7 @@ class_name TarvokaHomeMenu
 const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
 
 signal continue_requested
+signal quick_battle_requested
 signal story_requested
 signal skirmish_requested
 signal online_requested
@@ -32,6 +33,12 @@ var _root: VBoxContainer
 var _navigation: VBoxContainer
 var _header_title: Label
 var _continue_button: Button
+# Without a battle to go back to, its button starts one.
+var battle_waiting := true:
+    set(value):
+        battle_waiting = value
+        if _continue_button != null:
+            _continue_button.text = "CONTINUAR OPERACIÓN" if value else "BATALLA RÁPIDA"
 var _exit_dialog: ConfirmationDialog
 var _exit_requested := false
 var _all_menu_buttons: Array[Button] = []
@@ -113,7 +120,7 @@ func _ready() -> void:
     _continue_button.text = "CONTINUAR OPERACIÓN"
     _continue_button.custom_minimum_size = Vector2(204,49)
     _continue_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-    _continue_button.pressed.connect(func(): continue_requested.emit())
+    _continue_button.pressed.connect(func(): (continue_requested if battle_waiting else quick_battle_requested).emit())
     Chrome.emphasize(_continue_button,"primary")
     masthead.add_child(_continue_button)
 

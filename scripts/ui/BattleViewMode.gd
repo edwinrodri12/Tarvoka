@@ -27,6 +27,10 @@ static var _size := 0
 # The story tells its beginning once by itself; later, when it is asked for.
 static var _prologue_seen := false
 
+# The emulator tests tap their way through the same small battle every time;
+# only a build made for them carries the mark.
+static var plain_battle := OS.has_feature("qa_plain_battle")
+
 # A test that checks what the player gets calls this before opening the game.
 static var _as_player := false
 

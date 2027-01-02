@@ -39,6 +39,9 @@ const WOOD := Color("#8a6a45")
 const GOLD := Color("#ffd44a")
 static var _meshes := {}
 static var _tower: ArrayMesh
+# The light of the mast for each colour. Kept: a mast may be taken away in the
+# same frame it was put up, and the renderer still asks for its paint.
+static var _lights := {}
 
 static func _word(label: String) -> String:
 	return label.get_slice("·",0).strip_edges().get_slice(" ",0)
@@ -94,6 +97,10 @@ static func build(parent: Node3D, cells: Dictionary, marked: Dictionary, occupie
 			if _tower == null:
 				_tower = Terrain._build_relay_mesh(true)
 			piece = Terrain.build_relay_visual(tint,true,_tower)
+			if _lights.has(tint):
+				piece.set_surface_override_material(2,_lights[tint])
+			else:
+				_lights[tint] = piece.get_surface_override_material(2)
 			piece.scale = Vector3.ONE*MAST
 		else:
 			piece = MeshInstance3D.new()

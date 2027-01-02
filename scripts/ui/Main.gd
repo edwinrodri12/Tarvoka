@@ -1190,6 +1190,9 @@ func _ready() -> void:
     add_child(home_menu)
     home_menu._exit_dialog.visibility_changed.connect(_on_safe_dialog_visibility.bind(home_menu._exit_dialog))
     home_menu.continue_requested.connect(_continue_from_home)
+    home_menu.quick_battle_requested.connect(_quick_battle)
+    home_menu.visibility_changed.connect(_refresh_continue)
+    _refresh_continue()
     home_menu.story_requested.connect(_open_story_selector)
     home_menu.skirmish_requested.connect(_prepare_skirmish)
     home_menu.arsenal_requested.connect(_open_arsenal_from_home)
@@ -3447,6 +3450,25 @@ func _continue_from_home() -> void:
         _set_compact_hud(true)
     _schedule_default_battle_3d()
 
+# A player who has never begun a battle, or has finished the last one, has
+# nothing to go back to.
+func _refresh_continue() -> void:
+    home_menu.battle_waiting = (not BattleViewMode.always_3d() or BattleViewMode.plain_battle
+        or int(board.state.get("winner",-1)) == -1
+            and (board.modern_roster or FileAccess.file_exists(board.autosave_path)))
+
+# One touch to play: a map of its own that is not too big, with everything in it.
+func _quick_battle() -> void:
+    if lan_match != null:
+        _show_home_menu()
+        return
+    skirmish_setup.set_duel(false)
+    skirmish_setup.quick_choices(Identity.resolved(Identity.from_state(board.state)))
+    _take_configuration(skirmish_setup.options())
+    home_menu.hide()
+    _set_compact_hud(OS.has_feature("mobile"))
+    _confirm_new_game()
+
 func _prepare_skirmish() -> void:
     if lan_match != null:
         _show_home_menu()
@@ -3512,6 +3534,10 @@ func _back_from_skirmish() -> void:
     _reveal_screen(home_menu)
 
 func _start_skirmish_setup(configuration: Dictionary) -> void:
+    _take_configuration(configuration)
+    _new_game()
+
+func _take_configuration(configuration: Dictionary) -> void:
     scenario_picker.select(int(configuration["scenario"]))
     map_size_picker.select(int(configuration["size"]))
     roster_picker.select(int(configuration["roster"]))
@@ -3534,7 +3560,6 @@ func _start_skirmish_setup(configuration: Dictionary) -> void:
     _pending_enemy_intel_basic = int(configuration.get("enemy_intel",0)) == 1
     board.computer_level = str(configuration.get("level",""))
     board.round_limit = int(configuration.get("rounds",0))
-    _new_game()
 
 func _open_arsenal_from_home() -> void:
     home_menu.hide()
