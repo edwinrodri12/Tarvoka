@@ -175,6 +175,7 @@ launch() {
   if ! python3 tools/qa/check_android_playable_frames.py "$OUT" --wait-stage "$stage" \
       --package "$PKG" --pid "$(cat "$OUT/$stage-pid.txt")"; then
     adb logcat -d --pid="$(cat "$OUT/$stage-pid.txt")" -v brief > "$OUT/$stage-process-logcat.txt" || true
+    tail -n 30 "$OUT/$stage-process-logcat.txt" || true
     return 1
   fi
   adb shell dumpsys window displays > "$OUT/$stage-ready-displays.txt"
