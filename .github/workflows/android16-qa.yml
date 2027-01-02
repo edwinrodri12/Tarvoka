@@ -1,0 +1,231 @@
+name: TARVOKA Android 16 and 16 KB pages
+
+# Godot 4.3 with its ARM64 libraries rebuilt by NDK r28 and the Gradle project
+# moved to API 36. Every key is made here and thrown away: nothing that comes
+# out of this workflow can be published.
+on:
+  push:
+    branches: ["claude/f1-f2-fog-mobility", "qa/android16-**"]
+    paths:
+      - ".github/workflows/android16-qa.yml"
+      - "tools/prepare_android16.py"
+      - "tools/prepare_android_api36_lab.py"
+      - "tools/prepare_godot43_16k.py"
+      - "tools/qa/android16_smoke.sh"
+      - "export_presets.cfg"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android16-qa-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_SOURCE: 77dcf97d82cbfe4e4615475fa52ca03da645dbd8
+  NDK_VERSION: 28.1.13356709
+  GODOT: /tmp/Godot_v4.3-stable_linux.x86_64
+
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    strategy:
+      matrix:
+        kind: [debug, release]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Tests of the tools
+        run: |
+          python3 tools/test_prepare_godot43_16k.py
+          python3 tools/test_prepare_android16.py
+          python3 tools/test_verify_android_native_elf.py
+      - id: kept
+        uses: actions/cache@v4
+        with:
+          path: native
+          key: godot43-16k-arm64-${{ matrix.kind }}-${{ hashFiles('tools/prepare_godot43_16k.py') }}-v1
+      - name: Rebuild the Godot 4.3 library for ARM64
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/godot43"
+          git init -q "$src"
+          git -C "$src" remote add origin https://github.com/godotengine/godot.git
+          git -C "$src" fetch -q --depth=1 origin "$GODOT_SOURCE"
+          git -C "$src" checkout -q --detach FETCH_HEAD
+          python3 tools/prepare_godot43_16k.py "$src" --out "$RUNNER_TEMP/backport.json"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" --install "ndk;$NDK_VERSION"
+          python3 -m pip install -q scons==4.8.1
+          cd "$src"
+          scons -j"$(nproc)" platform=android target=template_${{ matrix.kind }} dev_build=no arch=arm64 generate_apk=no lto=none debug_symbols=no
+          mkdir -p "$GITHUB_WORKSPACE/native"
+          cp platform/android/java/lib/libs/${{ matrix.kind }}/arm64-v8a/{libgodot_android.so,libc++_shared.so} "$GITHUB_WORKSPACE/native/"
+          cp LICENSE.txt COPYRIGHT.txt "$GITHUB_WORKSPACE/native/"
+      - run: sha256sum native/*.so
+      - uses: actions/upload-artifact@v4
+        with:
+          name: godot43-16k-arm64-${{ matrix.kind }}
+          path: native
+          if-no-files-found: error
+          retention-days: 14
+
+  package:
+    needs: native
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - &checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - &java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - &kit
+        name: Official Godot 4.3, its Android project and the API 36 SDK
+        run: |
+          set -euo pipefail
+          df -h / | tail -1
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;$NDK_VERSION"
+          base=https://github.com/godotengine/godot-builds/releases/download/4.3-stable
+          cd /tmp
+          curl -fsSL --retry 3 "$base/SHA512-SUMS.txt" -o SHA512-SUMS.txt
+          for name in Godot_v4.3-stable_linux.x86_64.zip Godot_v4.3-stable_export_templates.tpz; do
+            curl -fsSL --retry 3 "$base/$name" -o "$name"
+            grep -E "  $name\$" SHA512-SUMS.txt | sha512sum -c -
+          done
+          unzip -q Godot_v4.3-stable_linux.x86_64.zip
+          chmod +x "$GODOT"
+          templates="$HOME/.local/share/godot/export_templates/4.3.stable"
+          mkdir -p "$templates" "$HOME/.config/godot"
+          unzip -p Godot_v4.3-stable_export_templates.tpz templates/android_source.zip > "$templates/android_source.zip"
+          rm Godot_v4.3-stable_export_templates.tpz
+          echo 4.3.stable > "$templates/version.txt"
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/java_sdk_path = "%s"\nexport/android/android_sdk_path = "%s"\n' "$JAVA_HOME" "$ANDROID_HOME" > "$HOME/.config/godot/editor_settings-4.3.tres"
+          keytool -genkeypair -keystore /tmp/lab.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -storepass android -keypass android -dname "CN=TARVOKA disposable laboratory" > /dev/null 2>&1
+      - &content
+        name: Import the game and bake its sounds and atlas
+        run: |
+          set -euo pipefail
+          timeout 120s "$GODOT" --headless --path . --script res://tools/export_unit_atlas.gd
+          timeout 180s "$GODOT" --headless --path . --script res://tools/bake_sfx_bank.gd
+          test -s assets/generated/sfx_pcm_v32/manifest.json
+          timeout 420s "$GODOT" --headless --editor --path . --import --quit 2>&1 | tee /tmp/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/import.log; then exit 1; fi
+          mkdir -p build/android16
+          cp export_presets.cfg /tmp/original-presets.cfg
+      - uses: actions/download-artifact@v4
+        with:
+          path: /tmp/native
+      - name: Android project with API 36 and the rebuilt libraries
+        run: |
+          python3 tools/prepare_android16.py project --root . --template "$HOME/.local/share/godot/export_templates/4.3.stable/android_source.zip" \
+            --debug-libraries /tmp/native/godot43-16k-arm64-debug --release-libraries /tmp/native/godot43-16k-arm64-release --out build/android16/project.json
+      - name: Trial APK that can be installed next to the normal one
+        env: &signing
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/lab.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          set -euo pipefail
+          apk=build/android16/TARVOKA-android16.apk
+          python3 tools/prepare_android16.py preset --source /tmp/original-presets.cfg --variant apk --out export_presets.cfg
+          timeout 1200s "$GODOT" --headless --path . --export-debug Android "$apk" 2>&1 | tee /tmp/export-apk.log
+          if grep -E 'ERROR:|BUILD FAILED|Assertion failed' /tmp/export-apk.log; then exit 1; fi
+          sdk="$ANDROID_HOME/build-tools/36.0.0"
+          "$sdk/apksigner" verify --verbose "$apk"
+          "$sdk/zipalign" -c -P 16 4 "$apk"
+          "$sdk/aapt" dump badging "$apk" | tee build/android16/apk-badging.txt | head -12
+          grep -Fx "targetSdkVersion:'36'" build/android16/apk-badging.txt
+          python3 tools/verify_android_native_elf.py "$apk" --require-16k
+          python3 tools/audit_android_studio_boundary.py "$apk" --apk --project . --require-m04-motion
+          command -v ffprobe > /dev/null || { sudo apt-get update -q; sudo apt-get install -y -q --no-install-recommends ffmpeg; }
+          python3 tools/music/verify_ost43.py --apk "$apk" --receipt build/android16/music.json
+          sha256sum "$apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TARVOKA-Android16-arm64
+          path: build/android16/TARVOKA-android16.apk
+          if-no-files-found: error
+          retention-days: 14
+      - name: Store bundle, signed with a throwaway key
+        env: *signing
+        run: |
+          set -euo pipefail
+          rm -rf android/build/build
+          aab=build/android16/TARVOKA-unsigned.aab; sealed=build/android16/TARVOKA-trial.aab
+          python3 tools/prepare_android16.py preset --source /tmp/original-presets.cfg --variant aab --out export_presets.cfg
+          timeout 1200s "$GODOT" --headless --path . --export-release Android "$aab" 2>&1 | tee /tmp/export-aab.log
+          if grep -E 'ERROR:|BUILD FAILED|Assertion failed' /tmp/export-aab.log; then exit 1; fi
+          jarsigner -keystore /tmp/lab.keystore -storepass android -keypass android -digestalg SHA-256 -sigalg SHA256withRSA -signedjar "$sealed" "$aab" androiddebugkey > /dev/null
+          curl -fsSL --retry 3 https://github.com/google/bundletool/releases/download/1.18.2/bundletool-all-1.18.2.jar -o /tmp/bundletool.jar
+          echo "378b5434cd1378bef6b2bc527b8c7f0ff2584b273830335bce54d6d0813c8584  /tmp/bundletool.jar" | sha256sum -c -
+          java -jar /tmp/bundletool.jar validate --bundle="$sealed" > /dev/null
+          java -jar /tmp/bundletool.jar dump config --bundle="$sealed" | tee build/android16/bundle-config.json
+          grep -F PAGE_ALIGNMENT_16K build/android16/bundle-config.json
+          java -jar /tmp/bundletool.jar dump manifest --bundle="$sealed" --module=base > build/android16/bundle-manifest.xml
+          grep -F 'android:targetSdkVersion="36"' build/android16/bundle-manifest.xml
+          if grep -F 'android:debuggable="true"' build/android16/bundle-manifest.xml; then exit 1; fi
+          java -jar /tmp/bundletool.jar build-apks --bundle="$sealed" --output=/tmp/trial.apks --mode=universal --ks=/tmp/lab.keystore --ks-pass=pass:android --ks-key-alias=androiddebugkey --key-pass=pass:android
+          unzip -p /tmp/trial.apks universal.apk > /tmp/universal.apk
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 /tmp/universal.apk
+          python3 tools/verify_android_native_elf.py /tmp/universal.apk --require-16k
+          java -jar /tmp/bundletool.jar build-apks --bundle="$sealed" --output=/tmp/store.apks --ks=/tmp/lab.keystore --ks-pass=pass:android --ks-key-alias=androiddebugkey --key-pass=pass:android
+          java -jar /tmp/bundletool.jar get-size total --apks=/tmp/store.apks | tee build/android16/download-size.txt
+          ls -l "$sealed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android16-evidence
+          path: |
+            build/android16/*.json
+            build/android16/*.txt
+            build/android16/*.xml
+          retention-days: 14
+      - if: always()
+        run: rm -f /tmp/lab.keystore
+
+  emulator:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - *checkout
+      - *java
+      - *kit
+      - *content
+      - name: Emulator APK with API 36
+        env: *signing
+        run: |
+          set -euo pipefail
+          python3 tools/prepare_android16.py project --root . --template "$HOME/.local/share/godot/export_templates/4.3.stable/android_source.zip" --out build/android16/project.json
+          python3 tools/prepare_android16.py preset --source /tmp/original-presets.cfg --variant emulator --out export_presets.cfg
+          timeout 1200s "$GODOT" --headless --path . --export-debug Android build/android16/emulator.apk 2>&1 | tee /tmp/export.log
+          if grep -E 'ERROR:|BUILD FAILED|Assertion failed' /tmp/export.log; then exit 1; fi
+          sudo chmod 666 /dev/kvm
+      - name: Play it on Android 16
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          ram-size: 4096M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
+          script: bash tools/qa/android16_smoke.sh build/android16/emulator.apk build/android16/emulator
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android16-emulator
+          path: build/android16/emulator
+          retention-days: 14
