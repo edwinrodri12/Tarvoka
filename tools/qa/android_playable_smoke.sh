@@ -130,6 +130,23 @@ foreground() {
   [[ "$pid" =~ ^[0-9]+$ ]]
   printf '%s\n' "$pid" > "$OUT/$stage-pid.txt"
 }
+# Only words for the log of a run that already failed: which way the screen is
+# turned, who asked for it and what Android was doing. It never mends anything.
+explain_surface() {
+  local stage="$1"
+  adb shell dumpsys window displays > "$OUT/$stage-failed-displays.txt" || true
+  adb shell dumpsys window windows > "$OUT/$stage-failed-windows.txt" || true
+  adb shell dumpsys activity activities > "$OUT/$stage-failed-activities.txt" || true
+  adb logcat -d -v time > "$OUT/$stage-failed-logcat.txt" || true
+  {
+    echo "--- screen when $stage failed"
+    grep -E 'mCurrentFocus|mFocusedApp|init=|otation|rientation|frozen|AppTransition' "$OUT/$stage-failed-displays.txt" | head -n 40 || true
+    echo "--- activities"
+    grep -E 'ResumedActivity|rientation|state=' "$OUT/$stage-failed-activities.txt" | head -n 30 || true
+    echo "--- log"
+    grep -E 'ActivityTaskManager|WindowManager|ActivityManager|SurfaceGuard|DisplayRotation|ANR' "$OUT/$stage-failed-logcat.txt" | tail -n 60 || true
+  } >&2
+}
 launch() {
   local stage="$1"
   adb shell am start -W -n "$COMPONENT" | tee "$OUT/$stage-start.txt"
@@ -176,6 +193,7 @@ launch() {
       --package "$PKG" --pid "$(cat "$OUT/$stage-pid.txt")"; then
     adb logcat -d --pid="$(cat "$OUT/$stage-pid.txt")" -v brief > "$OUT/$stage-process-logcat.txt" || true
     tail -n 30 "$OUT/$stage-process-logcat.txt" || true
+    explain_surface "$stage"
     return 1
   fi
   adb shell dumpsys window displays > "$OUT/$stage-ready-displays.txt"
