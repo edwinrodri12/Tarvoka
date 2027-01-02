@@ -1,0 +1,43 @@
+name: PENDING ORDER PROBE
+on:
+  push:
+    branches: ['qa/pedido-por-que-**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  probe:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [stay, leave]
+        turn: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: playable-lifecycle-one-apk
+          path: lifecycle-input
+          run-id: 53344326696
+          github-token: ${{ github.token }}
+      - run: |
+          python3 -m pip install -q Pillow==11.3.0
+          sudo chmod 666 /dev/kvm
+          ls -l lifecycle-input
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: python3 tools/qa/pending_probe.py ${{ matrix.case }} lifecycle-input/TARVOKA-playable-emulator-qa.apk lifecycle-input/pending-reference.json probe-out
