@@ -94,6 +94,13 @@ def wait_save(name, expected, out, stage, seconds=90):
     raise ValueError("Expected actual on-device save never appeared: " + stage)
 
 
+# With an order staged the game turns END TURN off and asks for a second tap in
+# a notice at the top; both are measured on pictures of the full-screen battle.
+PENDING_STAGES = ("battle-preview-a", "battle-restaged-a", "battle-resumed-pending",
+                  "battle-preview-b", "battle-restaged-b")
+COMMITTED_STAGES = ("battle-committed-a", "battle-committed-b")
+
+
 def surface_evidence(path):
     """Reject a changed battle camera as evidence of the command screen.
     Pixel predicates are deliberately conservative and scoped to the
@@ -110,14 +117,20 @@ def surface_evidence(path):
     green = lambda r,g,b: g > r+8 and g > b+8 and g > 45
     return {"map_green": fraction((350,100,1930,980), green),
             "battle_end_gold": fraction((1940,930,2260,1050), gold),
+            "order_notice_gold": fraction((860,22,1180,56), gold),
             "left_title_gold": fraction((15,12,740,85), gold),
             "command_resume_gold": fraction((45,310,1160,410), gold)}
 
 
 def require_surface(stage, marks):
     battle = marks["map_green"] >= .25 and marks["battle_end_gold"] >= .02
-    if stage.startswith("battle-"):
+    notice = marks.get("order_notice_gold", 0)
+    if stage in PENDING_STAGES:
+        require(marks["map_green"] >= .25 and marks["battle_end_gold"] < .02 and notice >= .05,
+                "Expected the staged order notice with END TURN off")
+    elif stage.startswith("battle-"):
         require(battle, "Expected actual battle HUD and training map")
+        require(stage not in COMMITTED_STAGES or notice < .02, "Order still staged after committing")
     elif stage == "command":
         require(not battle and marks["map_green"] < .18 and
                 marks["left_title_gold"] >= .06 and marks["command_resume_gold"] >= .015,

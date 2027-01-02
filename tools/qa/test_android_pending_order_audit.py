@@ -63,9 +63,9 @@ class AuditFixtures(unittest.TestCase):
         for name,value in {"install.txt":"Success","background-activities.txt":"mResumedActivity: launcher/.Home",
                            "events.txt":"","final-logcat.txt":""}.items():
             (root/name).write_text(value)
-        for mode in ("home","battle"): pattern(cls.template/(mode+".png"),mode)
+        for mode in ("home","battle","pending"): pattern(cls.template/(mode+".png"),mode)
         for stage,(previous,changed) in audit.STAGES.items():
-            mode="home" if stage in ("launch","cold-home") else "battle"
+            mode="home" if stage in ("launch","cold-home") else "pending" if stage in trial.qa.PENDING_STAGES else "battle"
             dest=root/(stage+".png");shutil.copyfile(cls.template/(mode+".png"),dest)
             rows=[]
             pid="333" if stage in audit.COLD_STAGES else "111"
@@ -119,6 +119,18 @@ class AuditFixtures(unittest.TestCase):
         self.case(mutate,"Tap evidence mismatch")
     def test_wrong_frame(self):
         self.case(lambda p,r:shutil.copyfile(r/"launch.png",r/"battle-resumed-pending.png"),"Final frame mismatch")
+    def test_staged_and_plain_battles_are_not_interchangeable(self):
+        plain,staged=(trial.qa.surface_evidence(self.template/(name+".png")) for name in ("battle","pending"))
+        for stage in trial.qa.PENDING_STAGES:
+            self.assertIn(stage,audit.STAGES)
+            trial.qa.require_surface(stage,staged)
+            with self.assertRaisesRegex(ValueError,"staged order notice"): trial.qa.require_surface(stage,plain)
+        for stage in trial.qa.COMMITTED_STAGES:
+            self.assertIn(stage,audit.STAGES)
+            trial.qa.require_surface(stage,plain)
+            with self.assertRaises(ValueError): trial.qa.require_surface(stage,staged)
+            with self.assertRaisesRegex(ValueError,"still staged"):
+                trial.qa.require_surface(stage,dict(plain,order_notice_gold=.14))
     def test_reference_extra_move(self):
         def mutate(p,r):
             f=p/"reference.json";v=json.loads(f.read_text());v["after_a"]["units"][2]["pos"]=[4,2];write(f,v)

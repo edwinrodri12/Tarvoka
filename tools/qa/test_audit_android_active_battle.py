@@ -31,7 +31,7 @@ def pattern(path,mode):
     for y in range(0,1080,24):
         for x in range(0,2280,30):
             v=70+(x*7+y*3)%155
-            col={"home":(15,v//2,v),"command":(v,20,v//3),"battle":(20,v,35)}[mode]
+            col={"home":(15,v//2,v),"command":(v,20,v//3),"battle":(20,v,35),"pending":(20,v,35)}[mode]
             draw.rectangle((x,y,x+25,y+19),fill=col)
     gold=(241,213,140)
     if mode=="home":
@@ -39,6 +39,8 @@ def pattern(path,mode):
     elif mode=="command":
         draw.rectangle((30,20,250,45),fill=gold)
         draw.rectangle((65,325,550,360),fill=gold)
+    elif mode=="pending":
+        draw.rectangle((866,28,1160,48),fill=gold)  # tap again to move
     else:
         draw.rectangle((1970,945,2230,1035),fill=gold)  # end-turn button
     image.save(path)
