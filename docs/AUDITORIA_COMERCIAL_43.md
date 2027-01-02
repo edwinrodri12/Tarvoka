@@ -61,7 +61,7 @@ Lista AW-01 a AW-30 de `GAME_DESIGN.md`. ✔ resuelta y con prueba automática; 
 | 08 Una estrategia domina | ◐ | La IA ya guarda para tanques. Falta medir con personas |
 | 09 Comandantes rotos | ◐ | Los ocho entre 45 % y 56 % de puntos en 448 partidas entre ordenadores. Falta medir con personas |
 | 10 Ventaja del que empieza | ✔ | En duelo: 3 órdenes al empezar y 300 créditos a quien responde; 50 % en 90 duelos. En 2 contra 2, quien empieza obtiene el 51 % en 64 partidas. En 3 contra 3 y 4 contra 4, 51 % y 50 % en 60 partidas de cada uno. Todos contra todos con cuatro: entre 24 % y 25 % de la riqueza por puesto en 40 partidas. Con 6 y 8 mandos las bases forman ahora un anillo: de 14,8 a 18,3 % y de 11 a 14,3 % por puesto |
-| 11 Bola de nieve | ◐ | Los poderes y la captura por turnos la frenan; sin medir aparte |
+| 11 Bola de nieve | ◐ | Quien se adelanta no tiene la partida ganada: en 107 duelos acabados entre ordenadores, quien iba delante en la ronda 12 ganó 71 de 100 y en la 16, 75 de 97. Con más de 10 puntos de ventaja en la ronda 20 ganó 30 de 31: para entonces suele estar decidida. Falta verlo con personas |
 | 12 Puntuación explotable | ✔ | Las misiones no se puntúan: se ganan o no |
 | 13 Tutorial restrictivo | ✔ | Academia de ocho lecciones en 3D, optativa |
 | 14 Misiones repetitivas | ✔ | Rescate, escolta, defensa, sabotaje, evacuación… en 50 mapas propios |

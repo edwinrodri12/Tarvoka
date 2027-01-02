@@ -129,6 +129,7 @@ jobs:
               ('package/unique_name="com.edwinrodri12.tarvoka"', 'package/unique_name="com.edwinrodri12.tarvoka.playableqa"'),
               ('package/name="TARVOKA"', 'package/name="TARVOKA Playable QA"'),
               ('gradle_build/use_gradle_build=false', 'gradle_build/use_gradle_build=true'),
+              ('gradle_build/compress_native_libraries=false', 'gradle_build/compress_native_libraries=true'),
           ]
           for old, new in pairs:
               assert text.count(old) == 1, old

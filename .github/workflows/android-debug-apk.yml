@@ -170,11 +170,19 @@ jobs:
           python3 tools/prepare_android16.py project --guard-only --root . --template "$HOME/.local/share/godot/export_templates/4.3.stable/android_source.zip" --out /tmp/android-project.json
           sed -i "s/^gradle_build\/use_gradle_build=false/gradle_build\/use_gradle_build=true/" export_presets.cfg
           grep -q "^gradle_build/use_gradle_build=true" export_presets.cfg
+          # Without this the engine travels uncompressed: 42 MB more to download.
+          sed -i "s/^gradle_build\/compress_native_libraries=false/gradle_build\/compress_native_libraries=true/" export_presets.cfg
+          grep -q "^gradle_build/compress_native_libraries=true" export_presets.cfg
           timeout 1200s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --export-debug Android build/TARVOKA-debug.apk 2>&1 | tee /tmp/tarvoka-android-export.log
           if grep -E 'ERROR:|BUILD FAILED|Assertion failed|Parse Error:|Failed to convert resized icon' /tmp/tarvoka-android-export.log; then exit 1; fi
           "${ANDROID_HOME}/build-tools/34.0.0/dexdump" build/TARVOKA-debug.apk > /tmp/tarvoka-classes.txt
           grep -q 'Lcom/godot/game/SurfaceGuard;' /tmp/tarvoka-classes.txt
           test -s build/TARVOKA-debug.apk
+          python3 - <<'PY'
+          import zipfile
+          libraries = [i for i in zipfile.ZipFile("build/TARVOKA-debug.apk").infolist() if i.filename.endswith(".so")]
+          assert libraries and all(i.compress_type == zipfile.ZIP_DEFLATED for i in libraries), "uncompressed engine in the APK"
+          PY
           file build/TARVOKA-debug.apk
           sha256sum build/TARVOKA-debug.apk
 

@@ -1769,9 +1769,6 @@ jobs:
               cmp "hq-android-v15/tools/$file" "/tmp/tarvoka-m03-replay-tools/$file"
             done
           fi
-          # The pinned checkout is older than this tool, which a later step runs.
-          mkdir -p tools
-          cp hq-android-v15/tools/merge_g09_studio_inspector.py tools/
           rm -rf hq-android-v15
           test "$(find assets/buildings/hq_v15 -maxdepth 1 -name '*.png' | wc -l)" -eq 9
       # The main terrain visualizer already imports civilian city V5 types,
