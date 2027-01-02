@@ -1,4 +1,5 @@
 extends Control
+const Language = preload("res://scripts/lang/Language.gd")
 
 # Names of the mission places over the 3D board, always at a readable size.
 # It only writes what the briefing already tells: cell -> text.
@@ -79,7 +80,7 @@ func layout() -> Array[Dictionary]:
 		var at: Vector2 = _seen(place["at"])
 		if not at.is_finite() or not area.has_point(at):
 			continue
-		var width: float = get_theme_default_font().get_string_size(place["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, _letters()).x
+		var width: float = get_theme_default_font().get_string_size(Language.say(place["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, _letters()).x
 		var box := Rect2(at.x - width * 0.5 - 6.0 * k, at.y + 5.0 * k, width + 12.0 * k, _letters() + 7.0 * k)
 		box.position.x = clampf(box.position.x, area.position.x, maxf(area.position.x, area.end.x - box.size.x))
 		if covered.any(func(other): return other.intersects(box)):
@@ -107,5 +108,5 @@ func _draw() -> void:
 			draw_colored_polygon(PackedVector2Array([name["at"], name["at"] + Vector2(-5.0, 6.0) * k, name["at"] + Vector2(5.0, 6.0) * k]), ink)
 		draw_rect(box, BACK)
 		draw_rect(box, ink, false, maxf(1.0, 1.5 * k))
-		draw_string(get_theme_default_font(), Vector2(box.position.x + 6.0 * k, box.position.y + size + 1.0 * k), name["text"],
+		draw_string(get_theme_default_font(), Vector2(box.position.x + 6.0 * k, box.position.y + size + 1.0 * k), Language.say(name["text"]),
 			HORIZONTAL_ALIGNMENT_LEFT, -1, size, ink)

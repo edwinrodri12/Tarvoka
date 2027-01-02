@@ -1,4 +1,5 @@
 extends Control
+const Language = preload("res://scripts/lang/Language.gd")
 
 # The end of the campaign, played by the game itself: the light comes back, the
 # peace the player has earned and the answer that was waiting in the network.
@@ -73,6 +74,7 @@ func _ready() -> void:
 	_over = _label(17,Chrome.GOLD)
 	_title = _label(40,Chrome.TEXT)
 	_text = RichTextLabel.new()
+	_text.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED # Its words come translated.
 	_text.scroll_active = false
 	# The lines keep their place while they are being written.
 	_text.visible_characters_behavior = TextServer.VC_CHARS_AFTER_SHAPING
@@ -156,7 +158,7 @@ func _open(index: int) -> void:
 	var at := 0.9
 	var told := 0
 	var styled: Array[String] = []
-	for words: String in _scenes[index]["words"]:
+	for words: String in _scenes[index]["words"].map(Language.say):
 		var done: float = at+words.length()/LETTERS_PER_SECOND
 		_marks.append({"at":at,"done":done,"from":told,"letters":words.length()})
 		told += words.length()+1
@@ -183,7 +185,7 @@ func _styled(paragraph_words: String) -> String:
 
 func _tinted(words: String) -> String:
 	words = words.strip_edges()
-	if words.begins_with("«"):
+	if words.begins_with("«") or words.begins_with("“"):
 		return "[color=#FFD44A]%s[/color]" % words
 	if kind == "queue" and words.left(2).is_valid_int():
 		return "[color=#8FE3B4]%s[/color]" % words
@@ -328,7 +330,7 @@ func _layout() -> void:
 	var top := area.position.y
 	if _title.visible:
 		# Measured, because the label does not know its lines until the next frame.
-		top = _title.position.y+_title.get_theme_font("font").get_multiline_string_size(_title.text,align,area.size.x,large).y+12.0
+		top = _title.position.y+_title.get_theme_font("font").get_multiline_string_size(Language.say(_title.text),align,area.size.x,large).y+12.0
 	if kind == "voice":
 		top = bar+tall*0.56
 	elif kind == "end":
@@ -338,7 +340,7 @@ func _layout() -> void:
 	_text.position = Vector2(area.position.x,top)
 	_text.size = Vector2(area.size.x,area.end.y-top)
 	if center:
-		_text.text = "[center]%s[/center]" % "\n".join(_scenes[_index]["words"].map(_styled))
+		_text.text = "[center]%s[/center]" % "\n".join(_scenes[_index]["words"].map(Language.say).map(_styled))
 	while letters > 14 and _text.get_content_height() > _text.size.y:
 		letters -= 1 # Squarer screens.
 		_text.add_theme_font_size_override("normal_font_size",letters)
@@ -583,7 +585,7 @@ func _draw_radar() -> void:
 	if paragraph >= 0:
 		var font: Font = ThemeDB.fallback_font
 		var at := Vector2(maxf(26.0,size.x*0.035),size.y-bar-tall*0.10)
-		draw_string(font,at-Vector2(0,78),"CONTACTOS",HORIZONTAL_ALIGNMENT_LEFT,-1,16,Chrome.GOLD)
+		draw_string(font,at-Vector2(0,78),Language.say("CONTACTOS"),HORIZONTAL_ALIGNMENT_LEFT,-1,16,Chrome.GOLD)
 		draw_string(font,at,_contacts(),HORIZONTAL_ALIGNMENT_LEFT,-1,76,Color("#FFE9A6"))
 	for i in range(seen):
 		var place := _blips[i]*(1.0-0.05*smoothstep(0.0,_length,_clock))

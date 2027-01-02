@@ -1,5 +1,6 @@
 extends Control
 class_name TarvokaMissionReconMap
+const Language = preload("res://scripts/lang/Language.gd")
 
 # A faithful non-interactive miniature of playable C01's initial state.
 # No campaign checkpoint is read or written here. This is not a fake map.
@@ -33,7 +34,7 @@ func _draw() -> void:
     var tile_w: float = minf((size.x - 28.0) / dims.x,tile_h*1.5)
     var origin := Vector2((size.x-tile_w*dims.x)*0.5,30)
     draw_string(ThemeDB.fallback_font,Vector2(14,20),
-        "RECONOCIMIENTO · CORREDOR DE ARVEN",HORIZONTAL_ALIGNMENT_LEFT,
+        Language.say("RECONOCIMIENTO · CORREDOR DE ARVEN"),HORIZONTAL_ALIGNMENT_LEFT,
         -1,13,Color("#E3C66E"))
     for y in range(dims.y):
         var row: Array = terrain[y]
@@ -70,5 +71,5 @@ func _draw() -> void:
         draw_circle(dot,maxf(4.0,minf(tile_w,tile_h)*0.23),Color("#071421"))
         draw_circle(dot,maxf(3.0,minf(tile_w,tile_h)*0.18),color)
     draw_string(ThemeDB.fallback_font,Vector2(14,size.y-5),
-        "AZUL: ALIANZA NORTE   ·   ROJO: PACTO ESCARLATA   ·   DORADO: BALIZAS",
+        Language.say("AZUL: ALIANZA NORTE   ·   ROJO: PACTO ESCARLATA   ·   DORADO: BALIZAS"),
         HORIZONTAL_ALIGNMENT_LEFT,-1,11,Color("#C0D5DF"))

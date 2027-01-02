@@ -170,7 +170,7 @@ func _draw_ground(cell: Vector2i, tile: Rect2, climate: String) -> void:
         draw_rect(tile,Color("#00000061"))
 
 func _tag(value: String, center: Vector2, ink: Color, pixels: int) -> void:
-    var width := ThemeDB.fallback_font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,pixels).x
+    var width := ThemeDB.fallback_font.get_string_size(Language.say(value),HORIZONTAL_ALIGNMENT_LEFT,-1,pixels).x
     var box := Vector2(width+6,pixels+3)
     draw_rect(Rect2(center-box*0.5,box),Color("#081521EE"))
     _label_at(value,center,ink,pixels)
@@ -210,7 +210,7 @@ func _draw() -> void:
     for cell in captions:
         var point := _center(cell)+Vector2(0,-tile_size*0.39)
         var pixels := maxi(9,font_size-7)
-        var half := ThemeDB.fallback_font.get_string_size(markers[cell],HORIZONTAL_ALIGNMENT_LEFT,-1,pixels).x*0.5+3.0
+        var half := ThemeDB.fallback_font.get_string_size(Language.say(markers[cell]),HORIZONTAL_ALIGNMENT_LEFT,-1,pixels).x*0.5+3.0
         point.x = clampf(point.x,half,size.x-half)
         point.y = clampf(point.y,pixels*0.5+2.0,size.y-pixels*0.5-2.0)
         _tag(markers[cell],point,captions[cell],pixels)

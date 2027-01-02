@@ -22,7 +22,7 @@ func _say(words: Translation, text: String, wanted: String) -> void:
 func _go() -> void:
 	var words: Translation = Words.new()
 	words.learn({"Hola":"Hello","Tanque":"Tank","Ronda %d":"Round %d","%s ataca a %s":"%s attacks %s",
-		"%d de %s":"{2}: {1}","Vida %d%%":"Health %d%%","%s %d":"%s %d","Ronda %d de %d":"Round %d of %d","(listo)":"(ready)"})
+		"Uno. Dos %d":"One. Two %d","relieve, agua":"relief, water","Sin dinero.":"No money.","%d casilla%s":"%d tile%s","%d de %s":"{2}: {1}","Vida %d%%":"Health %d%%","%s %d":"%s %d","Ronda %d de %d":"Round %d of %d","(listo)":"(ready)"})
 	_say(words,"Hola","Hello")
 	_say(words,"HOLA","HELLO")
 	_say(words,"Ronda 12","Round 12")
@@ -33,6 +33,13 @@ func _go() -> void:
 	_say(words,"Hola · Ronda 2","Hello · Round 2")
 	_say(words,"  Hola\nTanque","  Hello\nTank")
 	_say(words,"(listo)","(ready)")
+	_say(words,"Tanque · Uno. Dos 7\nHola","Tank · One. Two 7\nHello")
+	_say(words,"Hola · relieve, agua","Hello · relief, water")
+	_say(words,"✓ Tanque (listo)","✓ Tank (ready)")
+	_say(words,"Hola: sin dinero","Hello: no money")
+	_say(words,"Sin dinero. Hola","No money. Hello")
+	_say(words,"4 casillas","4 tiles")
+	_say(words,"tanque","tank")
 	_say(words,"Algo sin traducir","Algo sin traducir")
 	_say(words,"12 / 40","12 / 40")
 	_check(Language.current() == Language.SPANISH,"una prueba empieza en español")

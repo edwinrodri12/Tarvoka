@@ -1,5 +1,6 @@
 extends RefCounted
 class_name TarvokaBattleVFX
+const Language = preload("res://scripts/lang/Language.gd")
 
 # Pure, non-authoritative rendering helpers. Grid movement, weapons and death
 # are decided by BattleSession; these functions never produce combat effects.
@@ -67,6 +68,7 @@ static func _damage_badge(canvas: CanvasItem, center: Vector2, label: String,
         tint: Color, scale: float, progress: float, battery_saver: bool) -> void:
     if label.is_empty() or scale < 11.0:
         return
+    label = Language.say(label)
     # Readable at 960x540, but no giant labels at high camera zoom.
     var font_size: int = clampi(int(scale*0.25),11,23)
     var font: Font = ThemeDB.fallback_font

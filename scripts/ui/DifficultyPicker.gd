@@ -1,4 +1,5 @@
 extends VBoxContainer
+const Language = preload("res://scripts/lang/Language.gd")
 
 # The level of the rival, always in sight: four buttons with their stripes
 # instead of a list that has to be opened, and what each one means below.
@@ -46,7 +47,7 @@ func _fit() -> void:
 	var row: HBoxContainer = buttons[0].get_parent()
 	var room: float = (row.size.x-row.get_theme_constant("separation")*(buttons.size()-1))/buttons.size()-SIDE*2.0
 	var points := 14
-	while points > 10 and buttons.any(func(button): return font.get_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,-1,points).x > room):
+	while points > 10 and buttons.any(func(button): return font.get_string_size(Language.say(button.text),HORIZONTAL_ALIGNMENT_LEFT,-1,points).x > room):
 		points -= 1
 	if points != _points:
 		_points = points

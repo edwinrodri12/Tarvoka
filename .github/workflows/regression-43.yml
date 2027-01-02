@@ -8,6 +8,7 @@ on:
       - 'assets/ground/**'
       - 'tests/campaign_*.gd'
       - 'tests/regression_43.txt'
+      - 'tools/lang/**'
       - '.github/workflows/regression-43.yml'
   workflow_dispatch:
 permissions:
@@ -27,6 +28,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Every text has its English
+        if: matrix.part == 0
+        run: python3 tools/lang/untranslated.py
       - name: Install Godot and native OpenGL
         run: |
           set -euo pipefail

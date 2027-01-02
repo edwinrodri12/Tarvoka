@@ -1,5 +1,6 @@
 extends RefCounted
 class_name TarvokaSiteOverlayPainter
+const Language = preload("res://scripts/lang/Language.gd")
 
 const VisualStyle = preload("res://scripts/ui/VisualStyle.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
@@ -191,7 +192,7 @@ static func draw_classic(canvas: CanvasItem, marker: Dictionary, top_left: Vecto
         var font_size: int = int(clampf(tile*0.15,10.0,13.0))
         var text_position: Vector2 = top_left+Vector2(tile*0.06,-tile*0.08)
         canvas.draw_string(ThemeDB.fallback_font,text_position,
-            label,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size,Color("#FFE7AB"))
+            Language.say(label),HORIZONTAL_ALIGNMENT_LEFT,-1,font_size,Color("#FFE7AB"))
 
 static func draw_iso(canvas: CanvasItem, marker: Dictionary, center: Vector2, hw: float, selected: bool, battery_saver: bool = false, state: Dictionary = {}) -> void:
     if hw < 9.0:
@@ -215,4 +216,4 @@ static func draw_iso(canvas: CanvasItem, marker: Dictionary, center: Vector2, hw
     if selected and hw >= 24.0:
         var label: String = selected_caption(marker)
         canvas.draw_string(ThemeDB.fallback_font,center+Vector2(-hw*0.25,-hw*0.73),
-            label,HORIZONTAL_ALIGNMENT_LEFT,-1,int(clampf(hw*0.25,11.0,15.0)),Color("#FFE7AB"))
+            Language.say(label),HORIZONTAL_ALIGNMENT_LEFT,-1,int(clampf(hw*0.25,11.0,15.0)),Color("#FFE7AB"))

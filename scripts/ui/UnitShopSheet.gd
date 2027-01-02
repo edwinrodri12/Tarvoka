@@ -1,4 +1,5 @@
 extends VBoxContainer
+const Language = preload("res://scripts/lang/Language.gd")
 
 # Edwin (S23 Ultra, 23-dic): "lo único que considero que aún nos falta es la
 # parte de a qué unidades puede atacar, a qué tipo de unidades no, y sus
@@ -71,14 +72,14 @@ class DomainTile extends Control:
 			return
 		var font: Font = get_theme_default_font()
 		var left: float = picture.end.x + 9.0
-		draw_string(font,Vector2(left,size.y*0.44),label,HORIZONTAL_ALIGNMENT_LEFT,-1,15,Chrome.TEXT if allowed else Chrome.MUTED)
+		draw_string(font,Vector2(left,size.y*0.44),Language.say(label),HORIZONTAL_ALIGNMENT_LEFT,-1,15,Chrome.TEXT if allowed else Chrome.MUTED)
 		var mark := Vector2(left+7,size.y*0.70)
 		if allowed:
 			draw_polyline(PackedVector2Array([mark+Vector2(-6,0),mark+Vector2(-1,6),mark+Vector2(8,-6)]),tint,3.0,true)
 		else:
 			draw_line(mark+Vector2(-5,-5),mark+Vector2(5,5),tint,3.0,true)
 			draw_line(mark+Vector2(-5,5),mark+Vector2(5,-5),tint,3.0,true)
-		draw_string(font,Vector2(left+19,size.y*0.79),"ATACA" if allowed else "NO ATACA",HORIZONTAL_ALIGNMENT_LEFT,-1,12,tint)
+		draw_string(font,Vector2(left+19,size.y*0.79),Language.say("ATACA" if allowed else "NO ATACA"),HORIZONTAL_ALIGNMENT_LEFT,-1,12,tint)
 
 # Numbers as bars against the best model of the same building.
 class Bars extends Control:
@@ -97,7 +98,7 @@ class Bars extends Control:
 		for i in range(STATS.size()):
 			var value: int = int(values.get(STATS[i][0],0))
 			var y: float = i*row
-			draw_string(font,Vector2(0,y+row*0.72),STATS[i][1],HORIZONTAL_ALIGNMENT_LEFT,92,14,Chrome.MUTED)
+			draw_string(font,Vector2(0,y+row*0.72),Language.say(STATS[i][1]),HORIZONTAL_ALIGNMENT_LEFT,92,14,Chrome.MUTED)
 			draw_string(font,Vector2(94,y+row*0.72),str(value),HORIZONTAL_ALIGNMENT_RIGHT,26,16,Chrome.TEXT)
 			var track := Rect2(130,y+row*0.30,maxf(20.0,size.x-132),row*0.42)
 			draw_rect(track,Color("#0A1722"))

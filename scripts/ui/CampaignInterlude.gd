@@ -1,4 +1,5 @@
 extends Control
+const Language = preload("res://scripts/lang/Language.gd")
 
 # The passage into a chapter, played by the game itself over the mission that
 # is already built behind it: the route on the map of Meridian, who commands
@@ -217,7 +218,7 @@ func _layout() -> void:
 func _tall(label: Label, text: String, width: float) -> float:
 	var points: int = label.get_theme_font_size("font_size")
 	var line: float = label.get_theme_font("font").get_height(points)
-	var body: float = label.get_theme_font("font").get_multiline_string_size(text,HORIZONTAL_ALIGNMENT_CENTER,width if is_finite(width) else -1.0,points).y
+	var body: float = label.get_theme_font("font").get_multiline_string_size(Language.say(text),HORIZONTAL_ALIGNMENT_CENTER,width if is_finite(width) else -1.0,points).y
 	return body+roundf(body/line)*label.get_theme_constant("line_spacing")
 
 func _process(delta: float) -> void:

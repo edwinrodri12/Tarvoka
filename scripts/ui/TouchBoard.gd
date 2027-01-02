@@ -1,5 +1,6 @@
 extends Control
 class_name TarvokaTouchBoard
+const Language = preload("res://scripts/lang/Language.gd")
 
 # Campaign scene listeners are opt-in; normal skirmishes are unaffected.
 signal tactical_action_committed(facts: Dictionary)
@@ -816,7 +817,7 @@ func _draw() -> void:
             draw_rect(badge_rect, Color(0.03, 0.07, 0.09, 0.89))
             var health_tint := Color(1.0, 0.75, 0.46) if int(unit["hp"]) <= 3 else Color.WHITE
             draw_string(font, badge_rect.position + Vector2(tile * 0.04, tile * 0.17),
-                "PV %d" % int(unit["hp"]), HORIZONTAL_ALIGNMENT_LEFT, -1,
+                Language.say("PV %d" % int(unit["hp"])), HORIZONTAL_ALIGNMENT_LEFT, -1,
                 int(max(10.0, tile * 0.16)), health_tint)
     CampOverlay.draw_classic(self,CampOverlay.snapshots(state,viewer,visible),state,origin,tile)
     # Visual attention indicators are drawn after troops, above the tile,
@@ -844,7 +845,7 @@ func _draw() -> void:
         draw_rect(Rect2(preview_pos, Vector2.ONE * tile), preview_color, false, maxf(2.0,tile*0.06))
         if tile >= 32.0:
             draw_string(font,preview_pos+Vector2(tile*0.05,tile*0.21),
-                preview_label,
+                Language.say(preview_label),
                 HORIZONTAL_ALIGNMENT_LEFT,-1,clampi(int(tile*0.14),10,18),preview_color)
     # Put expected damage above the enemy tile, after units are drawn so it stays readable.
     for destination in hints["attacks"]:

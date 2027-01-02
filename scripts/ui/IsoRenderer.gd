@@ -1,5 +1,6 @@
 extends RefCounted
 class_name TarvokaIsoRenderer
+const Language = preload("res://scripts/lang/Language.gd")
 
 const RouteMotion = preload("res://scripts/ui/BattleRouteMotion.gd")
 
@@ -355,7 +356,7 @@ static func draw_board(canvas: Control, state: Dictionary, selected_id: String,
             if VisualBudget.should_draw_label(detail,hw):
                 canvas.draw_string(font,
                     _center(pending_cell,canvas,zoom,pan,dims)+Vector2(-hw*0.42,-hh*0.65),
-                    pending_label,
+                    Language.say(pending_label),
                     HORIZONTAL_ALIGNMENT_LEFT,-1,clampi(int(hw*0.21),11,19),pending_tint)
 
     for destination in hints["attacks"]:

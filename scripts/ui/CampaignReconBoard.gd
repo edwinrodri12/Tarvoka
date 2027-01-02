@@ -1,5 +1,6 @@
 extends Control
 class_name TarvokaReconBoard
+const Language = preload("res://scripts/lang/Language.gd")
 
 signal cell_pressed(cell: Vector2i)
 const Style = preload("res://scripts/ui/VisualStyle.gd")
@@ -107,6 +108,7 @@ func _center(cell: Vector2i) -> Vector2:
 
 func _label_at(value: String, center: Vector2, color: Color, font_size: int) -> void:
     var font := ThemeDB.fallback_font
+    value = Language.say(value)
     var text_width: float = font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x
     draw_string(font,center+Vector2(-text_width/2.0,font_size*0.35),value,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size,color)
 

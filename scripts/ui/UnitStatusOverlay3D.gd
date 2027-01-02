@@ -1,4 +1,5 @@
 extends Control
+const Language = preload("res://scripts/lang/Language.gd")
 
 # Edwin (S23 Ultra, 20-dic): "there is no simple, clear indicator of how much
 # life my units and the enemy's have" and "with infantry on a building it
@@ -331,6 +332,7 @@ func _capture_box(entry: Dictionary, at: Vector2, area: Rect2, k: float, font: F
 
 func _draw_name(bar: Node2D, text: String, k: float, font: Font) -> void:
 	var size: int = int(round(14.0 * k))
+	text = Language.say(text)
 	var width: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var place := Vector2(-width * 0.5, -11.0 * k)
 	bar.draw_string_outline(font, place, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, int(round(6.0 * k)), Color(0.02, 0.05, 0.08, 0.95))
@@ -345,7 +347,7 @@ func _draw_number(at: Vector2, number: Dictionary, k: float, font: Font) -> void
 	var mend: bool = number["mend"]
 	var size: int = int(round((30.0 if hurt or mend else 15.0) * k * pop))
 	var tint: Color = Color("#FF5E3A") if hurt else (Color("#7DF5A6") if mend else Color("#D5DDE3"))
-	var text: String = number["text"]
+	var text: String = Language.say(number["text"])
 	var width: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var place := Vector2(at.x - width * 0.5, at.y - (8.0 + 30.0 * ease(age, 0.45)) * k)
 	draw_string_outline(font, place, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, int(round(7.0 * k)), Color(0.04, 0.02, 0.02, 0.92 * fade))
@@ -354,6 +356,7 @@ func _draw_number(at: Vector2, number: Dictionary, k: float, font: Font) -> void
 	if bool(number["destroyed"]):
 		note = "¡DESTRUIDO!" if number["structure"] else ("¡DESTRUIDA!" if note.is_empty() else "¡DESTRUIDA! · "+note)
 	if not note.is_empty():
+		note = Language.say(note)
 		var note_size: int = int(round(14.0 * k))
 		var note_width: float = font.get_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, -1, note_size).x
 		var under := Vector2(at.x - note_width * 0.5, place.y + 17.0 * k)
@@ -425,7 +428,7 @@ static func capture_progress(friendly: bool, now: bool, left: int = Economy.CAPT
 		# Nobody's building yet: a race, not a loss.
 		title = "⚑ UN RIVAL CONQUISTA"
 		note = ("Suya al terminar su turno" if now else "Suya en su próximo turno") if turns == 1 else "Le faltan %d turnos" % turns
-	return {"title": title, "left": note, "turns": turns, "points_left": left, "gain": gain,
+	return {"title": Language.say(title), "left": Language.say(note), "turns": turns, "points_left": left, "gain": gain,
 		"percent": int(round(100.0 * float(total - left) / float(total))),
 		"after": int(round(100.0 * float(total - left + gain) / float(total)))}
 
@@ -436,7 +439,7 @@ func _capture_info(entry: Dictionary) -> Dictionary:
 # The short card: what is taken and how many turns are left, over its bar.
 static func capture_brief(info: Dictionary, friendly: bool, mine: bool) -> Array[String]:
 	return [("⚠" if mine and not friendly else "⚑") + " %d%%" % int(info["percent"]),
-		"1 turno" if int(info["turns"]) == 1 else "%d turnos" % int(info["turns"])]
+		Language.say("1 turno" if int(info["turns"]) == 1 else "%d turnos" % int(info["turns"]))]
 
 func _capture_size(entry: Dictionary, k: float, font: Font, brief: bool) -> Vector2:
 	var info: Dictionary = _capture_info(entry)

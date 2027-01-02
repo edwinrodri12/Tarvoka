@@ -1,5 +1,6 @@
 extends Control
 class_name TarvokaImmersiveBattleHud
+const Language = preload("res://scripts/lang/Language.gd")
 
 # Actual Godot battlefield overlay, not a mockup or rendered image.
 # Every statistic comes from the existing match; all orders are still handled
@@ -533,7 +534,7 @@ func _layout_turn_status() -> void:
     if autosave_notice.visible:
         var font := autosave_notice.get_theme_font("font")
         var font_size := autosave_notice.get_theme_font_size("font_size")
-        width = maxf(width,ceilf(font.get_string_size(autosave_notice.text,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x)+2.0)
+        width = maxf(width,ceilf(font.get_string_size(Language.say(autosave_notice.text),HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x)+2.0)
     turn_status.custom_minimum_size.x = width
 
 # An untrusted or incomplete snapshot must not select a viewer or

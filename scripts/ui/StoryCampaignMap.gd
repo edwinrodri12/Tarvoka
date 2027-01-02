@@ -1,5 +1,6 @@
 extends Control
 class_name TarvokaStoryCampaignMap
+const Language = preload("res://scripts/lang/Language.gd")
 
 signal chapter_selected(chapter_id: int)
 
@@ -107,14 +108,14 @@ func _draw() -> void:
             draw_dashed_line(from,to,Color("#EAF2EE"),3.0,11.0,true,true)
     var font: Font = ThemeDB.fallback_font
     draw_rect(Rect2(0,0,bounds.x,38),Color(0.02,0.07,0.11,0.66))
-    draw_string(font,Vector2(13,25),"ACTO %s  /  %s" % [["I","II","III","IV","V"][current_act],ACTS[current_act]],
+    draw_string(font,Vector2(13,25),Language.say("ACTO %s  /  %s" % [["I","II","III","IV","V"][current_act],ACTS[current_act]]),
         HORIZONTAL_ALIGNMENT_LEFT,bounds.x-26,15,Color("#E1E8E7"))
     draw_rect(Rect2(0,bounds.y-32,bounds.x,32),Color(0.02,0.07,0.11,0.66))
     var x := 13.0
     for entry in [["Completado",DONE],["Disponible",READY],["Bloqueado",Color("#718898")]]:
         draw_rect(Rect2(x,bounds.y-22,12,12),entry[1],false,2.0)
-        draw_string(font,Vector2(x+19,bounds.y-11),entry[0],HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("#D5E0E3"))
-        x += 34.0+font.get_string_size(entry[0],HORIZONTAL_ALIGNMENT_LEFT,-1,13).x
+        draw_string(font,Vector2(x+19,bounds.y-11),Language.say(entry[0]),HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("#D5E0E3"))
+        x += 34.0+font.get_string_size(Language.say(entry[0]),HORIZONTAL_ALIGNMENT_LEFT,-1,13).x
 
 # Also behind the passage between chapters. The reliefs are drawn by
 # tools/art/story_maps.gd; without them the plain land remains.

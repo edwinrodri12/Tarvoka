@@ -1,4 +1,5 @@
 extends Control
+const Language = preload("res://scripts/lang/Language.gd")
 
 # The title of a chapter, on the curtain that covers it while it opens
 # (StoryCurtain.gd), and what is to be done unless its passage tells it. On the
@@ -76,7 +77,7 @@ func _layout() -> void:
 	var wide: float = roundf(minf(980.0,size.x-120.0))
 	var left: float = roundf((size.x-wide)*0.5)
 	var top: float = roundf(size.y*0.34)
-	var long: bool = _title.get_theme_font("font").get_string_size(_title.text,HORIZONTAL_ALIGNMENT_LEFT,-1,44).x > wide
+	var long: bool = _title.get_theme_font("font").get_string_size(Language.say(_title.text),HORIZONTAL_ALIGNMENT_LEFT,-1,44).x > wide
 	# A line that does not fit whole in its label is not drawn at all.
 	_over.position = Vector2(left,top)
 	_over.size = Vector2(wide,34)
