@@ -672,6 +672,7 @@ Tocar una unidad, elegir destino y confirmar rehacía casi todo, aunque no hubie
 - **Escenas de la historia.** Antes de cada misión, la cámara vuela sobre su mapa mientras el líder habla: la tierra, uno o dos objetivos con su rótulo y las tropas que llegan (`CampaignFilm3D.gd`, plano `field` de `CampaignInterlude.gd`). Usa el tablero que ya está construido. Un toque completa la frase o pasa a la siguiente; SALTAR empieza la misión. Con ahorro de batería sigue la tarjeta de antes. `test_campaign_film` comprueba que el tablero, las unidades y la misión quedan idénticos.
 - **Por qué la bruma no es la del motor.** Activarla pedía otra versión de cada material y detenía el primer cuadro más de un segundo. Es una lámina sobre la tierra de alrededor.
 - **Textos.** Las unidades se nombran «Guardia (5,10)» en los avisos, la lista del ejército, la ficha y Evolución: antes se veía el código interno («P0_4_9»). La academia y las misiones conservan sus letras (`UnitRoles.called`). Corregidos plurales como «1 turnos».
+- **Emulador en español.** Las máscaras de la portada son del juego en español y el emulador está en inglés. Las pruebas fijan el idioma de la app con `cmd locale set-app-locales`. En la [ejecución 53270631703](https://github.com/edwinrodri12/Tarvoka/actions/runs/53270631703) pasan `active-battle` y `lifecycle`, con red y sin ella; `pending-orders` sigue igual.
 - **Ficha y privacidad.** Borradores en español e inglés en [FICHA_TIENDA_43.md](FICHA_TIENDA_43.md). Nada publicado.
 - **Sin comprobar.** Nada de esto se ha visto en un teléfono real.
 
