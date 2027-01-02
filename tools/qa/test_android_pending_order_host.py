@@ -80,7 +80,7 @@ class Device:
     def adb(self,*a,**kwargs):
         self.calls.append(a)
         if a==("shell","am","wait-for-broadcast-idle"):
-            assert kwargs=={"timeout":60}
+            assert kwargs=={"timeout":180}
             return b"not idle" if self.fault=="broadcasts_busy" else b"All broadcast queues are idle!\n"
         if a==("exec-out","screencap","-p"): return self.png
         if a[:4]==("exec-out","run-as",qa.PKG,"cat"):

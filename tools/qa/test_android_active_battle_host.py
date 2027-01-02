@@ -101,7 +101,7 @@ class FakeDevice:
     def adb(self, *args, **kwargs):
         self.commands.append(args)
         if args==('shell','am','wait-for-broadcast-idle'):
-            assert kwargs=={'timeout':60}
+            assert kwargs=={'timeout':180}
             return b'not idle' if self.fault=='broadcast-busy' else b'All broadcast queues are idle!\n'
         if args == ('exec-out', 'screencap', '-p'):
             return b'fake-screen-' + self.screen.encode()
