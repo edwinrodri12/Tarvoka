@@ -67,6 +67,9 @@ var unit_icon: Control
 var unit_name: Label
 var unit_stats: Label
 var idle_label: Label
+# The usual place of the card, from the bottom edge, and where it is now.
+var _card_home := Rect2(9.0,-102.0,321.0,93.0)
+var _card_seat := Rect2()
 var order_panel: PanelContainer
 var order_title: Label
 var order_detail: Label
@@ -906,6 +909,38 @@ func clear_safe_viewport_rect() -> void:
     if was_active:
         safe_layout_changed.emit()
 
+# The places for the card of the chosen unit, the usual one first: bottom
+# left, under what stands at the top left, and bottom middle. Only those that
+# leave every button and the order notice clear.
+func unit_card_seats(top: float) -> Array[Rect2]:
+    # Its usual size, never its minimum: a text that has not been drawn yet
+    # asks for one line per letter.
+    var home := Rect2(_card_home.position.x,size.y+_card_home.position.y,_card_home.size.x,_card_home.size.y)
+    var seats: Array[Rect2] = [home]
+    var notice: Rect2 = order_panel.get_rect()
+    if not radar_panel.visible:
+        var high := Rect2(Vector2(home.position.x,top),home.size)
+        if high.intersects(notice): # Narrow screens: under the notice.
+            high.position.y = notice.end.y+9.0
+        seats.append(high)
+    var actions: float = minf(cargo_button.offset_left,supply_button.offset_left)
+    seats.append(Rect2(Vector2(size.x+actions-9.0-home.size.x,home.position.y),home.size))
+    for i in range(seats.size()-1,0,-1):
+        if seats[i].intersects(home) or seats[i].intersects(notice):
+            seats.remove_at(i)
+    return seats
+
+func seat_unit_card(seat: Rect2) -> void:
+    _card_seat = seat
+    # What does not fit goes towards the middle of the screen: at the top it
+    # must not cover whose turn it is.
+    if seat.position.y < size.y*0.5:
+        unit_panel.grow_vertical = Control.GROW_DIRECTION_END
+        _corner(unit_panel,Control.PRESET_TOP_LEFT,seat.position.x,seat.position.y,seat.end.x,seat.end.y)
+    else:
+        unit_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+        _corner(unit_panel,Control.PRESET_BOTTOM_LEFT,seat.position.x,seat.position.y-size.y,seat.end.x,seat.end.y-size.y)
+
 func reflow_for_size(viewport: Vector2) -> void:
     if top_bar == null:
         return
@@ -981,3 +1016,6 @@ func reflow_for_size(viewport: Vector2) -> void:
         unit_stats.add_theme_font_size_override("font_size",14)
         order_title.add_theme_font_size_override("font_size",14)
         order_detail.add_theme_font_size_override("font_size",13)
+    unit_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+    _card_home = Rect2(unit_panel.offset_left,unit_panel.offset_top,unit_panel.offset_right-unit_panel.offset_left,unit_panel.offset_bottom-unit_panel.offset_top)
+    _card_seat = Rect2()

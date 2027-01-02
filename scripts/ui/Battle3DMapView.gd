@@ -158,6 +158,7 @@ var _opening_live := false
 # Health bars over visible units and end-of-turn capture badges (Edwin, 20-dic).
 var status_overlay: Control
 var enemy_card: PanelContainer
+var _card_key: Array = []
 # Full-screen mode (Edwin, 20-23-dic): the board uses the whole screen and
 # everything needed to play floats over it. Visual only; BattleViewMode keeps
 # the choice on this device.
@@ -1380,13 +1381,68 @@ func sync_live_battle(sync_key: int) -> void:
     if immersive_hud != null and immersive_hud.radar != null:
         immersive_hud.radar.queue_redraw()
 
-func _has_external_pending_order() -> bool:
-    return is_instance_valid(_live_board) and not (_live_board.get("pending_order") as Dictionary).is_empty() and not Orders.owns_preview(_live_board,_order_quote)
+# Where the centre of a tile is drawn, from the numbers of the camera: the
+# board fills the screen, so a corner of it is always under some panel.
+func tile_on_screen(cell: Vector2i) -> Vector2:
+    var away: Vector3 = Terrain.world_at(cell)-Vector3(_look_at.x,0.0,_look_at.z)
+    var across: float = away.x*cos(_yaw)-away.z*sin(_yaw)
+    var depth: float = (away.x*sin(_yaw)+away.z*cos(_yaw))*sin(_elevation)
+    return holder.position+holder.size*0.5+Vector2(across,depth)*(holder.size.y/_camera_size)
+
+# With the army in a corner the card of the chosen unit hid that unit, its
+# neighbours and where it could go. It is placed once per unit and position:
+# it does not wander while the map is dragged.
+func _seat_unit_card() -> void:
+    if not _map_only or not immersive_hud.unit_panel.visible or _camera_size <= 0.0:
+        return
+    var state: Dictionary = _live_board.state
+    var chosen: Dictionary = {}
+    for unit in state.get("units",[]):
+        if unit is Dictionary and str(unit.get("id","")) == str(_live_board.selected_id) and unit.get("pos") is Vector2i:
+            chosen = unit
+    if chosen.is_empty():
+        return
+    var key: Array = [chosen["id"],chosen["pos"]]
+    if immersive_hud._card_seat.has_area() and key == _card_key:
+        return
+    _card_key = key
+    # What each tile is worth uncovered: only what the player already sees.
+    var worth: Dictionary = {}
+    var reach: int = clampi(int(chosen.get("move_points",chosen.get("move",3))),1,6)
+    for y in range(-reach,reach+1):
+        for x in range(-reach+absi(y),reach-absi(y)+1):
+            worth[chosen["pos"]+Vector2i(x,y)] = 1
+    var economy: Variant = state.get("economy")
+    for site in economy.get("sites",[]) if economy is Dictionary else []:
+        if site.get("owner") == chosen.get("faction"):
+            worth[site["pos"]] = worth.get(site["pos"],0)+2
+    for unit in state["units"]:
+        if int(unit.get("hp",0)) > 0 and (unit.get("faction") == chosen.get("faction") or bool(_cells.get(unit["pos"],{}).get("visible",false))):
+            worth[unit["pos"]] = worth.get(unit["pos"],0)+4
+    worth[chosen["pos"]] += 12
+    var origin: Vector2 = immersive_hud.get_global_rect().position-get_global_rect().position
+    var half := Vector2(1.0,sin(_elevation))*Terrain.CELL*0.3*(holder.size.y/_camera_size)
+    var best := Rect2()
+    var least := INF
+    for seat: Rect2 in immersive_hud.unit_card_seats(full_screen_capsule.get_rect().end.y-origin.y+9.0):
+        # The usual place wins unless it really is in the way.
+        var hidden: float = 0.0 if least == INF else 3.0
+        var there := Rect2(seat.position+origin-half,seat.size+half*2.0)
+        for cell: Vector2i in worth:
+            if cell.x >= 0 and cell.y >= 0 and cell.x < _dims.x and cell.y < _dims.y and there.has_point(tile_on_screen(cell)):
+                hidden += worth[cell]
+        if hidden < least:
+            least = hidden
+            best = seat
+    immersive_hud.seat_unit_card(best)
+
+func _has_external_pending_order() -> bool:    return is_instance_valid(_live_board) and not (_live_board.get("pending_order") as Dictionary).is_empty() and not Orders.owns_preview(_live_board,_order_quote)
 
 func _sync_immersive_hud(current_choices: Variant = null) -> void:
     if immersive_hud == null or not _immersive_mode or _live_board == null:
         return
     immersive_hud.call("refresh_from_board")
+    _seat_unit_card()
     if _map_only:
         full_screen_capsule.mirror(immersive_hud)
         _mark_units_in_need()

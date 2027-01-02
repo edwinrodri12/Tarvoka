@@ -63,3 +63,4 @@ test_interface_size window
 test_skirmish_generate_flow window
 test_language
 test_campaign_film
+test_unit_card_place window

@@ -1401,7 +1401,7 @@ static func texts() -> Dictionary:
 		"01  /  MAPA Y TERRENO": "01  /  MAP AND TERRAIN",
 		"Escenario": "Scenario",
 		"Mapa aleatorio (semilla)": "Random map (seed)",
-		"Todo al azar · relieve, agua, caminos y pueblos": "Everything random · relief, water, roads and towns",
+		"Todo al azar · relieve, agua, caminos y pueblos": "All random · relief, water, roads and towns",
 		"Mapa al azar": "Random map",
 		"Fijar": "Lock",
 		"Clima": "Weather",
@@ -4028,4 +4028,5 @@ static func texts() -> Dictionary:
 		" En este tamaño empieza además con %d de señal.": " On this size they also start with %d signal.",
 		"A LA MISIÓN": "TO THE MISSION",
 		"BATALLA RÁPIDA": "QUICK BATTLE",
+		"RIVAL · %s": "RIVAL · %s",
 	}
