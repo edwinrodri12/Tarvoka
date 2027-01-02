@@ -274,6 +274,7 @@ func sync_board(field: Dictionary, selected: String, pending: Vector2i,
     if not is_instance_valid(preview) or not Rules.valid_terrain(field.get("terrain",[])):
         hide_board()
         return false
+    props = props+Landmarks.travellers(labels,field,props)
     var steps: Variant = _steps
     _steps = null
     var old_props: Dictionary = MissionProps.public_positions(mission_props)

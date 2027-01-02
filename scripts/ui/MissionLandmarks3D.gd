@@ -17,16 +17,19 @@ static var KINDS := {
 	"mast":["BALIZA","REPETIDOR","ENLACE","RED","RADIO","TORRE","ESTACIÓN"],
 	"hospital":["HOSPITAL"],
 	"power":["SUBESTACIÓN","GENERADOR","PLANTA","PANEL"],
-	"office":["ARCHIVO","OFICINA","SERVIDOR","CUARTEL","BASE","HANGAR","TÉCNICO"],
+	"office":["ARCHIVO","OFICINA","SERVIDOR","CUARTEL","BASE","HANGAR"],
 	"house":["ESCUELA","PUEBLO"],
-	"depot":["DEPÓSITO","CARGA","MEDICINAS","SEMILLAS","COPIA","EQUIPOS","APOYO"],
+	"depot":["DEPÓSITO","MEDICINAS","SEMILLAS","COPIA","APOYO"],
 	"farm":["GRANJA","AGUA"],
 	"control":["CONTROL","ADUANA","CRUCE","ACCESO","RETAGUARDIA"],
-	"camp":["FAMILIAS","TESTIGOS","CIVIL","MESA"],
+	"camp":["MESA"],
 	"way_out":["SALIDA","EVACUACIÓN","EXTRACCIÓN","RESCATE","DESTINO"],
 	"mines":["MINAS"]}
-# They have a model of their own (CampaignPublicProps3D), or are not a place.
-static var NOTHING := ["ESCOMBROS","OBSTRUCCIÓN","CONVOY","CIVILES","CUADRILLA","PISTA"]
+# Who travels with its sign has a model that moves (CampaignPublicProps3D).
+static var TRAVELLERS := {"CONVOY":"convoy","CARGA":"convoy","EQUIPOS":"convoy",
+	"CIVILES":"civilians","CUADRILLA":"civilians","FAMILIAS":"civilians","TESTIGOS":"civilians"}
+# Rubble has its own model too; the others are a unit, or a whole district.
+static var NOTHING := ["ESCOMBROS","OBSTRUCCIÓN","PISTA","TÉCNICO","GRUPO","CIVIL","NEUTRO"]
 const SUNLIT := 0.74 # Under the sun of the map, light paint went past white.
 const WALL := Color("#d9d4c6")
 const ROOF := Color("#5b6a74")
@@ -37,10 +40,30 @@ const GOLD := Color("#ffd44a")
 static var _meshes := {}
 static var _tower: ArrayMesh
 
+static func _word(label: String) -> String:
+	return label.get_slice("·",0).strip_edges().get_slice(" ",0)
+
+# The lorries and the people that only had a sign, as the props of the map.
+# Where a unit stands the sign is about that unit.
+static func travellers(labels: Dictionary, field: Dictionary, props: Array) -> Array:
+	var found: Array = []
+	var taken: Array = props.map(func(item): return item.get("cell"))
+	for unit in field.get("units",[]):
+		if int(unit.get("hp",0)) > 0:
+			taken.append(unit["pos"])
+	var terrain: Array = field["terrain"]
+	var outs: Array = labels.keys().filter(func(cell): return _word(str(labels[cell])) == "SALIDA")
+	for cell: Vector2i in labels:
+		var word: String = _word(str(labels[cell]))
+		if not TRAVELLERS.has(word) or cell in taken or cell.y >= terrain.size() or cell.x >= terrain[cell.y].size() or terrain[cell.y][cell.x] == "water":
+			continue
+		found.append({"kind":TRAVELLERS[word],"cell":cell,"id":"letrero_"+word,"toward":cell if outs.is_empty() else outs[0]})
+	return found
+
 # What a label asks for: "" when nothing has to be built.
 static func kind_of(label: String, ground: String) -> String:
-	var word: String = label.get_slice("·",0).strip_edges().get_slice(" ",0)
-	if word.length() < 2 or word in NOTHING or ground in ["unknown","mountain"]:
+	var word: String = _word(label)
+	if word.length() < 2 or word in NOTHING or TRAVELLERS.has(word) or ground in ["unknown","mountain"]:
 		return ""
 	if ground == "water":
 		return "buoy"
