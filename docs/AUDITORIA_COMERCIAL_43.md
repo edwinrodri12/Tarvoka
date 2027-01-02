@@ -20,7 +20,7 @@ Qué falta para poder vender el juego. Parte de la rama `claude/f1-f2-fog-mobili
 | Unidades, edificios y biomas | 95 % | Revisión visual final en el S23 |
 | Interfaz y accesibilidad | 93 % | Lector de pantalla. La bandera ya avisa de las unidades en peligro a pantalla completa. Los tres tamaños de texto ya funcionan en todas las pantallas |
 | Idiomas | 5 % | Solo hay español; los textos no están preparados para traducirse |
-| Música y efectos | 85 % | Aprobación de 41 de las 43 pistas |
+| Música y efectos | 90 % | Música nueva de Codex incorporada (Pulso táctico, 43 pistas). Falta que Edwin la escuche y la apruebe, y confirmar los derechos de las tomas generadas con Sound |
 | Rendimiento y memoria | 90 % | Medir en el S23; tamaño del APK (156 MB). En ordenador no hay pausas al mover, disparar ni ver una unidad por primera vez, y la memoria no crece tras 30 rondas y 16 aperturas |
 | Guardado | 97 % | Probar en teléfonos reales la copia de uno a otro. Ya hay una ranura automática, cinco a mano y copia del progreso |
 | Originalidad y derechos | 70 % | Ver «Derechos» |
@@ -121,7 +121,7 @@ Los laboratorios indican que podría no hacer falta cambiar de motor. Hay que un
 2. Traducir al inglés antes o después de salir.
 3. Juego por internet: salir solo con Wi-Fi o contratar servidor. Recomiendo salir con Wi-Fi.
 4. Derechos de los retratos, emblemas y nombre.
-5. Aprobar las 41 pistas restantes.
+5. Escuchar y aprobar las 43 pistas nuevas; la aprobación de las dos anteriores no vale para estas.
 6. Teléfonos antiguos con OpenGL ES 3.0: la batalla sale en negro en el emulador. Puede ser un límite propio de ese emulador; hace falta un teléfono antiguo para saberlo. Otra salida es exigir ES 3.1.
 7. Unir el PR 1867.
 8. Anuncios: cada 2 o cada 3 misiones (ahora 3), si también salen en Wi-Fi (ahora no) y con qué cuenta. Ver [VENTA_43.md](VENTA_43.md).

@@ -657,6 +657,13 @@ Tocar una unidad, elegir destino y confirmar rehacía casi todo, aunque no hubie
 - **Pruebas sin ejecutar.** `test_armored_workshop_lod_policy` pasa. Las otras siete que faltaban no son del juego: las crean los flujos del Estudio web.
 - **Sin comprobar.** Nada de esto se ha visto en un teléfono.
 
+### 2 de enero de 2027: música nueva de Codex
+
+- **Pulso táctico.** Integrada `audio/pulso-tactico-43` (3e62a0392): 43 pistas nuevas con los mismos nombres y contextos. Las 43 huellas coinciden con `docs/OST43_MASTERS.sha256`. La música baja de 74,9 a 51,4 MB.
+- **Resultado en pantallas bajas.** Integrada `faro/qa-compact-result-20261229` (1da916796): quién gana se lee sin desplazar.
+- **Pruebas.** Las 16 de música y resultados se han ejecutado: 15 pasan y `test_sfx_populated_save_state` necesita un entorno que solo prepara GitHub. Pasan las 25 de `tools/music`.
+- **Sin comprobar.** Nadie ha escuchado la mezcla en un teléfono.
+
 **Punto exacto de continuación:**
 0. Edwin pidió parar al 85 % del uso semanal y seguir el jueves 31 de diciembre. Lo primero entonces:
    - Leer lo que cuente de su prueba en el S23 y corregirlo antes que nada. Tiene el APK de 589ecf6ec (`TARVOKA-debug-589ecf6-26-dic-VERSION-FINAL.apk`, 156,2 MB).
