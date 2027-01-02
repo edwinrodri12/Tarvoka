@@ -105,6 +105,11 @@ def run(apk,reference,out):
         installed=qa.string("install","--no-incremental","--no-streaming",str(apk))
         qa.require("Success" in installed.splitlines(),"Install failed")
         (out/"install.txt").write_text(installed)
+        # The reference pictures are of the Spanish game and this emulator is in English.
+        qa.adb("shell","cmd","locale","set-app-locales",qa.PKG,"--locales","es-ES")
+        language=qa.string("shell","cmd","locale","get-app-locales",qa.PKG)
+        (out/"app-language.txt").write_text(language)
+        qa.require("es-ES" in language,"App language was not set")
         component=qa.string("shell","cmd","package","resolve-activity","--brief","-a",
                             "android.intent.action.MAIN","-c","android.intent.category.LAUNCHER",qa.PKG).splitlines()[-1]
         qa.require(component.startswith(qa.PKG+"/"),"Launcher mismatch")

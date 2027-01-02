@@ -47,6 +47,8 @@ class Device:
         if a[:4]==("shell","pm","list","packages"):
             return "package:"+qa.PKG if self.fault=="installed" else ""
         if a[0]=="install": return "Success"
+        if a[:4]==("shell","cmd","locale","get-app-locales"):
+            return "Locales for "+a[4]+" for user 0 are [es-ES]"
         if a[:3]==("shell","cmd","package"): return qa.PKG+"/.Game"
         if a[:3]==("shell","am","start"):
             self.launches+=1
@@ -84,6 +86,7 @@ class Device:
         if a[:4]==("exec-out","run-as",qa.PKG,"cat"):
             assert a[4]=="files/"+qa.AUTO
             return self.raw()
+        if a==("shell","cmd","locale","set-app-locales",qa.PKG,"--locales","es-ES"): return b""
         if a[:3]==("shell","settings","put") or a==("logcat","-c"): return b""
         if a[:3]==("shell","input","keyevent"):
             self.screen="background";return b""

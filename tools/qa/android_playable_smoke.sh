@@ -31,6 +31,10 @@ if grep -Fxq "package:$PKG" "$OUT/initial-packages.txt"; then
 fi
 adb install --no-incremental --no-streaming "$APK" | tee "$OUT/install.txt"
 grep -Fxq Success "$OUT/install.txt"
+# The reference masks are of the Spanish game and this emulator is in English.
+adb shell cmd locale set-app-locales "$PKG" --locales es-ES
+adb shell cmd locale get-app-locales "$PKG" | tee "$OUT/app-language.txt"
+grep -Fq es-ES "$OUT/app-language.txt"
 adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$PKG" > "$OUT/launcher.txt"
 COMPONENT=$(tail -n 1 "$OUT/launcher.txt" | tr -d '\r')
 case "$COMPONENT" in "$PKG/"*) ;; *) echo 'Launcher resolution failed' >&2; exit 1;; esac

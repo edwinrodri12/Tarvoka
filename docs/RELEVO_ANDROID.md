@@ -453,6 +453,7 @@ Dificultad medida con partidas aleatorias guiadas (victorias sin refuerzos → c
 - **Costas.** Las puntas de tierra rodeadas de agua terminan en curva; antes un islote parecía una caja en el mar. Vale para todos los biomas y modos. Las carreteras conservan sus extremos rectos por los puentes (`test_coast_corners`).
 - **Batalla en negro con OpenGL ES 3.0 (`pending-orders`): sin resolver.**
   - Intento descartado: bajar `max_renderable_lights` de 32 a 16. En `21a09ec5` (run 51587684448, intento 2) siguen 49 errores `Fragment shader active uniforms exceed GL_MAX_FRAGMENT_UNIFORM_VECTORS (261)`, un `Scudo OOM` y la pantalla en negro. El cambio se retiró.
+  - Intento descartado el 2-ene: bajarlo a 2. En la rama de ensayo `qa/es30-luces-20270102` (run 53269474824) siguen los mismos errores (142 apariciones en el logcat) y la batalla no aparece. El número de luces no es la causa; el juego no cambia.
   - En ese mismo intento pasan `active-battle` y `lifecycle`, normal y offline, con OpenGL ES 3.1.
   - Al fallar, el trabajo imprime los errores de shader y las últimas capturas rechazadas (`LOGCAT` y `TRACE`).
   - Falta saber qué uniforms cuentan. No se debe cambiar ese trabajo a `lavapipe`: ocultaría el defecto.

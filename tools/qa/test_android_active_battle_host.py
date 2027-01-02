@@ -66,6 +66,8 @@ class FakeDevice:
             return 'Active default network: 123' if self.fault == 'reconnect-battle' and self.screen == 'battle' else 'Active default network: none'
         if args[0] == 'install':
             return 'Success'
+        if args[:4] == ('shell', 'cmd', 'locale', 'get-app-locales'):
+            return 'Locales for '+args[4]+' for user 0 are [es-ES]'
         if args[:3] == ('shell', 'cmd', 'package'):
             return qa.PKG+'/.Game'
         if args[:3] == ('shell', 'am', 'start'):
@@ -138,6 +140,8 @@ class FakeDevice:
             return b''
         if args in (('shell','cmd','connectivity','airplane-mode','enable'),
                     ('shell','svc','wifi','disable'),('shell','svc','data','disable')):
+            return b''
+        if args == ('shell','cmd','locale','set-app-locales',qa.PKG,'--locales','es-ES'):
             return b''
         if args[:3] == ('shell', 'settings', 'put') or args == ('logcat', '-c'):
             return b''

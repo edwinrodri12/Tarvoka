@@ -224,6 +224,11 @@ def run(apk, reference, out, network_mode="normal"):
         installed = string("install", "--no-incremental", "--no-streaming", str(apk))
         (out / "install.txt").write_text(installed)
         require("Success" in installed.splitlines(), "APK install failed")
+        # The reference masks are of the Spanish game and this emulator is in English.
+        adb("shell", "cmd", "locale", "set-app-locales", PKG, "--locales", "es-ES")
+        language = string("shell", "cmd", "locale", "get-app-locales", PKG)
+        (out / "app-language.txt").write_text(language)
+        require("es-ES" in language, "App language was not set")
         component = string("shell", "cmd", "package", "resolve-activity", "--brief", "-a",
                            "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", PKG).splitlines()[-1]
         (out / "launcher.txt").write_text(component)
