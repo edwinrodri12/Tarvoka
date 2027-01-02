@@ -92,6 +92,7 @@ func _ready() -> void:
     identity_stack.add_theme_constant_override("separation",10)
     identity_scroll.add_child(identity_stack)
     var outcome_heading := _label("DESENLACE",14,GameUiTheme.GOLD)
+    outcome_heading.name = "DesenlaceEncabezado"
     identity_stack.add_child(outcome_heading)
     title_label = _label("RESULTADOS",34,Color("#F6D78F"))
     title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -280,6 +281,15 @@ func _reflow() -> void:
             else ScrollContainer.SCROLL_MODE_DISABLED)
         if not very_short:
             identity_scroll.scroll_vertical = 0
+    # The winner and result must fit before the portraits on short landscape.
+    if identity_scroll != null and title_label != null and cause_label != null:
+        var compact_outcome: bool = very_short and not portrait
+        var identity_stack: VBoxContainer = identity_scroll.get_child(0)
+        var outcome_heading: Label = identity_stack.get_node("DesenlaceEncabezado")
+        outcome_heading.visible = not compact_outcome
+        identity_stack.add_theme_constant_override("separation",4 if compact_outcome else 10)
+        title_label.add_theme_font_size_override("font_size",22 if compact_outcome else 34)
+        cause_label.add_theme_font_size_override("font_size",13 if compact_outcome else 15)
     if result_columns != null:
         result_columns.vertical = portrait
     # Reserve the body height for actual metrics, not static decoration.
