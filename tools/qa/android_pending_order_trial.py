@@ -17,9 +17,10 @@ import android_battle_focus as focus_proof
 POINTS = ("home","end_initial","select_a","preview_a","cancel_a","restage_a",
           "confirm_a","select_b","preview_b","home_cold","unselected_b_dest",
           "select_b_cold","restage_b","confirm_b")
-# Independent measurements from actual battle-first.png, artifact 16654577823.
-ANCHORS = {"select_a": (924.5,270.5), "select_b": (600.5,432),
-           "preview_a": (1032.5,324.5), "preview_b": (708.5,486)}
+# Measured on a picture of this battle on the whole screen, as the phone opens it:
+# the figure of each soldier, and the tile to its right.
+ANCHORS = {"select_a": (349,283), "select_b": (349,707),
+           "preview_a": (579,283), "preview_b": (579,707)}
 STATES = ("baseline","after_a","after_b")
 
 
@@ -225,8 +226,7 @@ def run(apk,reference,out):
 
 
 def explain(out):
-    """Print why the game did not draw: this job runs OpenGL ES 3.0, where a
-    battle has come out black. Reading only; it never changes the verdict."""
+    """Print what the emulator said. Reading only; it never changes the verdict."""
     log=out/"final-logcat.txt"
     if log.is_file():
         found={}

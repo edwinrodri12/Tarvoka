@@ -7,6 +7,7 @@ const SaveStore = preload("res://scripts/core/SaveStore.gd")
 const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
 const Profile = preload("res://tests/helpers/ExternalQaProfile.gd")
 const Evidence = preload("res://tests/helpers/Android3DReferenceEvidence.gd")
+const Mode = preload("res://scripts/ui/BattleViewMode.gd")
 const AUTO = "user://tarvoka_autosave_v1.json"
 const MANUAL = "user://tarvoka_battle_v1.json"
 const PREFS = "user://tarvoka_display_preferences_v1.cfg"
@@ -31,6 +32,13 @@ func _settle() -> void:
     for i in range(8):
         await process_frame
     await create_timer(0.45).timeout
+
+# The player sees the turn of the rival: nothing can be touched until it ends.
+func _own_turn(screen: Control) -> void:
+    var quiet := 0
+    while quiet < 30:
+        await process_frame
+        quiet = 0 if screen.board._ai_running or screen.battle_3d_view._telling else quiet+1
 
 func _normalized(p: Vector2) -> Array:
     var viewport: Rect2 = root.get_visible_rect()
@@ -150,6 +158,9 @@ func _run() -> void:
     assert(Profile.begin([AUTO,MANUAL,PREFS]))
     var target: String = OS.get_environment("TARVOKA_PENDING_REFERENCE")
     assert(target.is_absolute_path() and not FileAccess.file_exists(target))
+    # The points of the view that the phone opens: the board on the whole screen.
+    Mode.plain_battle=true
+    Mode.play_as_player()
     root.content_scale_size=Vector2i(1520,720)
     root.size=Vector2i(1520,720)
     var scene: PackedScene=load("res://scenes/Main.tscn")
@@ -168,6 +179,7 @@ func _run() -> void:
     points["end_initial"]=_button(screen.battle_3d_view.immersive_hud.end_turn_button)
     screen.battle_3d_view.immersive_hud.end_turn_button.pressed.emit()
     await _settle()
+    await _own_turn(screen)
     var baseline: Dictionary=_snapshot(screen)
     var baseline_bytes: String=FileAccess.get_file_as_string(AUTO)
     _assert_save(screen,baseline,baseline_bytes)
