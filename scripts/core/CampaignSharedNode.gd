@@ -4,7 +4,7 @@ static func definition() -> Dictionary:
     return {
         "title":"El enemigo al lado","faction":0,"counterpart":"NORTE Y ESCARLATA · NODO COMPARTIDO",
         "briefing":"Dos antiguas fuerzas rivales tienen las llaves del mismo nodo. Norte puede dar cobertura aérea si Escarlata mantiene el hospital despejado.",
-        "objective":"Activa los dos terminales con N y E en la misma ronda. El A08 solo puede intervenir fuera del perímetro del hospital.",
+        "objective":"Activa los dos terminales con N y E en la misma ronda. El bombardero solo puede intervenir fuera del perímetro del hospital.",
         "optional":"Usa APOYO en LLAVE N y LLAVE E. El reconocimiento previo de R en TORRE permite verificar la orden. El hospital ocupa la casilla central.",
         "closing":"Norte y Escarlata giran sus llaves a la vez. El canal común vuelve a funcionar. Ámbar escucha dos órdenes nuevas de sus propios puestos.",
         "limit":9,"map":["..f....f..",".===.====.","..==..==..","f..====..f",".========.","..==..==..",".===.====.","..f....f.."],
@@ -22,7 +22,7 @@ static func definition() -> Dictionary:
             "verify":{"actor":"R","cell":Vector2i(4,4),"label":"TORRE"}
         },
         "required":["north","south"],
-        "markers":{Vector2i(5,4):"HOSPITAL"},"round":reset_keys,"restrict":protected,"award":"VICTORIA · A08 DESBLOQUEADO",
+        "markers":{Vector2i(5,4):"HOSPITAL"},"round":reset_keys,"restrict":protected,"award":"VICTORIA · BOMBARDERO DESBLOQUEADO",
         "events":{
             "north":"Norte espera la otra llave.",
             "south":"Escarlata registra la apertura.",

@@ -5,7 +5,7 @@ static func definition() -> Dictionary:
         "title":"Cuentas pendientes","faction":4,"counterpart":"PLANTAS · SUMINISTRO CIVIL",
         "briefing":"Violeta debe devolver la corriente a la cadena de frío. El transporte de componentes está detenido en el almacén.",
         "objective":"Usa APOYO con T en DEPÓSITO junto a V para abastecerlo. Envía V al almacén frío e I a la planta. Elige el destino de la reserva.",
-        "optional":"Cada transferencia gasta la carga real del G16. Alimentar el hospital mejora la red civil. La fábrica conserva capacidad militar.",
+        "optional":"Cada transferencia gasta la carga real del camión logístico. Alimentar el hospital mejora la red civil. La fábrica conserva capacidad militar.",
         "closing":closing,
         "limit":9,"map":["f.f..^...f","..===.=.f.","..==.===..",".==.f...=.","==========",".=.ff..f..",".=======..","f..f..^..f"],
         "units":{"T":["logistics",1,3,{"supply_fuel":8,"supply_ammo":1}],

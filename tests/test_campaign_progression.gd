@@ -1,8 +1,13 @@
 extends SceneTree
 
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
+
 const Progression = preload("res://scripts/core/CampaignProgression.gd")
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     # Independent fixture for all planned family and profile introductions.
     var expected_families := ["G01","G03","G05","G04","G16","M01","G06","G11",
         "G07","M07","A01","G13","M03","G15","A02","A06","A05","A04",

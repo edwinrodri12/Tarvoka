@@ -53,9 +53,12 @@ func _run() -> void:
     for unit in c:
         _check(AuditV33.verify_tactical_model(unit,10),
             "64-vehicle benchmark contains no imported high-cost hero sculpts")
+    # Nothing was measured here, so nothing may be stored (the stored report is
+    # checked in test_g11_perf_lab_capture).
+    DirAccess.remove_absolute(ProjectSettings.globalize_path("user://g11_android_performance.json"))
     lab.call("save_report")
-    _check(FileAccess.file_exists("user://g11_android_performance.json"),
-        "report stored in device user data")
+    _check(not FileAccess.file_exists("user://g11_android_performance.json"),
+        "no report without a measurement")
     if failures > 0:
         push_error("G11 Android lab scene failed %d checks" % failures)
         quit(1)

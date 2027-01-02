@@ -40,8 +40,12 @@ func _run() -> void:
             var armor := _setup(side,fog,"tank",true,true)
             assert(Visibility.is_unit_visible(armor.state,side,"B"))
             var counter := AI.step(armor.state)
-            assert(counter.get("action") == "produce" and counter["state"]["units"].back()["role"] == "piercer")
-            assert(counter["factory"] == armor.cell and counter["cost"] == 300)
+            # Against armour the barracks improves to train commandos.
+            assert(counter.get("action") == "upgrade" and counter["cell"] == armor.cell and counter["cost"] == 250)
+            var trained: Dictionary = Session.end_turn(Session.end_turn(counter["state"])["state"])["state"]
+            _limit(trained,armor.cell)
+            var commando := AI.step(trained)
+            assert(commando.get("action") == "produce" and commando["state"]["units"].back()["role"] == "infantry_commando" and commando["cost"] == 400)
             var camp_fixture := _setup(side,fog,"uav_recon",true,true)
             var camps: Dictionary = Session.configure_camps(camp_fixture.state,{"construction":{
                 "defensivo":{"cost":80,"hp":7},"reconocimiento":{"cost":70,"hp":5,"vision":2},
@@ -50,7 +54,7 @@ func _run() -> void:
             assert(camps["valid"])
             var camp_armor: Dictionary = Session.configure_camps(armor.state,camps["state"]["camp_rules"])
             assert(camp_armor["valid"])
-            assert(AI.step(camp_armor["state"]).get("action") == "produce")
+            assert(AI.step(camp_armor["state"]).get("action") == "upgrade")
             var investments := AI.step(camps["state"])
             assert(investments.get("action") == "upgrade" and investments["cost"] == 250)
             var next: Dictionary = Session.end_turn(Session.end_turn(investments["state"])["state"])["state"]
@@ -75,7 +79,7 @@ func _setup(side: int, fog: bool, enemy: String, progression: bool, barracks: bo
         Roles.make_unit("B",1-side,Vector2i(target,3),enemy)]
     var state := Session.start(units,Scenarios.terrain(0),side,fog,false,true,true,false,"clear",false,progression)
     state["economy"]["credits"] = [3000,3000]
-    var cell := Vector2i(edge,1 if enemy=="tank" else (3 if barracks else 5))
+    var cell := Vector2i(edge,3 if barracks else 5)
     _limit(state,cell)
     return {"state":state,"cell":cell}
 

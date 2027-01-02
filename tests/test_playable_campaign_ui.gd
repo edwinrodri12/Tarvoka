@@ -1,5 +1,9 @@
 extends SceneTree
 
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
+
 const Chapter = preload("res://scripts/ui/CampaignChapter01.gd")
 const Main = preload("res://scripts/ui/Main.gd")
 const Mission = preload("res://scripts/core/CampaignMission.gd")
@@ -15,6 +19,7 @@ const CAMPAIGN_TEST := "user://tarvoka_campaign_c01_test_ui.json"
 const SKIRMISH_TEST := "user://tarvoka_battle_test_story.json"
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     call_deferred("_test")
 
 func _cleanup(path: String) -> void:
@@ -32,7 +37,8 @@ func _touch_native(view: Control, index: int, point: Vector2, pressed: bool, can
 func _test_native_gestures(screen: Control) -> void:
     var view: Control = screen.native_board
     var cell := Vector2i(1,2)
-    var world: Vector3 = NativeTerrain.world_at(cell)+Vector3.UP*NativeTerrain.height_at(view.cells,cell)
+    # Where the tile is seen: the full screen flattens the relief.
+    var world: Vector3 = view.scene.transform*(NativeTerrain.world_at(cell)+Vector3.UP*NativeTerrain.height_at(view.cells,cell))
     var point: Vector2 = view.camera.unproject_position(world)*view.holder.size/Vector2(view.preview.size)
     assert(view.pick_cell(point)==cell)
     var extent: Vector2 = view.holder.size
@@ -149,6 +155,8 @@ func _test() -> void:
     var screen := Chapter.new()
     screen.checkpoint_path = CAMPAIGN_TEST
     root.add_child(screen)
+    # The scene file gives the screen its size; here only the script is used.
+    screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     await process_frame
     assert(screen.board != null)
     assert(screen.board.iso_enabled)

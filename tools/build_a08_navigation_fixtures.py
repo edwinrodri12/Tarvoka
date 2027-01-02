@@ -1,15 +1,15 @@
 """Extract the actual embedded publication menu; create synthetic browser fixtures."""
 import html
 import re
-import textwrap
 from pathlib import Path
 
 root=Path(__file__).resolve().parents[1]
-workflow=(root/'.github/workflows/tarvoka-3d-pages.yml').read_text()
-start='          a08_modes = ['
-end='          viewer.write_text(page.replace('
+# The menu left the workflow for a script of its own (e27135dd2).
+workflow=(root/'.github/scripts/tarvoka-studio-identity.sh').read_text()
+start='\na08_modes = ['
+end='\nviewer.write_text(page.replace('
 assert workflow.count(start)==workflow.count(end)==1
-block=textwrap.dedent(workflow[workflow.index(start):workflow.index(end)])
+block=workflow[workflow.index(start):workflow.index(end)]
 out=root/'build/qa/a08-navigation-fixtures'
 out.mkdir(parents=True,exist_ok=True)
 caps={}

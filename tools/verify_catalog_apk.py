@@ -31,7 +31,7 @@ def verify(apk):
             if len(paths) != 1 or not paths[0].startswith(".godot/imported/"+name+"-"):
                 raise ValueError(f"Unexpected texture mapping for {name}")
             texture = z.read("assets/"+paths[0])
-            expected = (b"GST2", 1, 896, 128 if index == -1 else 768)
+            expected = (b"GST2", 1, 896, 128 if index == -1 else 896)
             if struct.unpack_from("<4sIII", texture) != expected:
                 raise ValueError(f"Unexpected compressed texture header for {name}")
             hashes[name] = hashlib.sha256(texture).hexdigest()

@@ -5,7 +5,7 @@ static func definition() -> Dictionary:
         "title":"Consecuencias de la verdad","faction":5,"counterpart":"MANDO COSTERO · DESOBEDIENCIA",
         "briefing":"Un destacamento de Ámbar ignora la orden de alto el fuego. Un destructor aliado vigila el canal mientras la delegación se acerca al puerto.",
         "objective":"Lleva a R al cuartel y después al muelle para relevar al mando. Con D protege la boya de la lancha y comunica el alto el fuego.",
-        "optional":"La guarnición disidente debe sobrevivir. El M05 combate a distancia y carece de respuesta adyacente. Usa APOYO sobre los tres puntos.",
+        "optional":"La guarnición disidente debe sobrevivir. El destructor combate a distancia y carece de respuesta adyacente. Usa APOYO sobre los tres puntos.",
         "closing":"Ámbar retira al mando sin convertir el desacato en otra guerra. El destructor entrega a Ónix una copia de las comunicaciones costeras.",
         "limit":9,"map":["f..f..~~~~",".===..~~~~","..==..~~~~",".=====~~~~",".===..~~~~","f..=..~~~~",".===..~~~~","ff.f..~~~~"],
         "units":{"R":["scout",1,5],
@@ -21,7 +21,7 @@ static func definition() -> Dictionary:
             "buoy":{"actor":"D","cell":Vector2i(7,4),"label":"BOYA","after":["hq"],"condition":safe}
         },
         "required":["hq","pier","buoy"],
-        "restrict":naval_only,"award":"VICTORIA · M05 DESBLOQUEADO",
+        "restrict":naval_only,"award":"VICTORIA · DESTRUCTOR DESBLOQUEADO",
         "events":{
             "hq":"La orden de relevo lleva las dos firmas requeridas.",
             "pier":"Los operadores entregan las claves al delegado.",

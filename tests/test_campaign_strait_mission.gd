@@ -1,5 +1,9 @@
 extends SceneTree
 
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
+
 const Sea = preload("res://scripts/core/CampaignStraitMission.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
@@ -17,6 +21,7 @@ func _apply(state: Dictionary, orders: Array) -> Dictionary:
     return state
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     var initial: Dictionary = Sea.start()
     assert(Rules.map_size(initial["field"]["terrain"]) == Vector2i(24,18))
     assert(not Sea.act(initial,"unload:4:12")["valid"])

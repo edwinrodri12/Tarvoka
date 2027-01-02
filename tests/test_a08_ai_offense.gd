@@ -73,7 +73,7 @@ func _run() -> void:
             check(bool(board.call("_advance_ai_action")),"fast AI commit")
         else:
             board.call("_process",0.0)
-            check(is_equal_approx(float(board.get("_ai_delay")),Board.AI_PRESENTATION_INTERVAL),"real board starts fixed presentation window "+mode)
+            check(is_equal_approx(float(board.get("_ai_delay")),Board.AI_ATTACK_INTERVAL),"real board starts fixed presentation window "+mode)
         check(board.state==expected["state"],"exact combat state "+mode)
         var receipt:Dictionary=view.get("_a08_ai_receipt")
         if mode in ["hidden","fast"]:

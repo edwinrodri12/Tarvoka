@@ -1,4 +1,5 @@
 extends Control
+const Language = preload("res://scripts/lang/Language.gd")
 
 # Graphical unit summary for the building purchase menu (Edwin, 20-dic: "más
 # entendible y simple, más gráfico"). Four labelled bars scaled to the best
@@ -36,7 +37,7 @@ func _draw() -> void:
 		var key: String = ROWS[i][0]
 		var tint: Color = ROWS[i][2]
 		var y: float = i * ROW_HEIGHT
-		draw_string(font, Vector2(0, y + 14), str(ROWS[i][1]), HORIZONTAL_ALIGNMENT_LEFT, label_w, 13, Chrome.MUTED)
+		draw_string(font, Vector2(0, y + 14), Language.say(str(ROWS[i][1])), HORIZONTAL_ALIGNMENT_LEFT, label_w, 13, Chrome.MUTED)
 		var track := Rect2(label_w, y + 5, bar_w, 9)
 		draw_rect(track, Color("#0B1823"))
 		var top: int = maxi(1, int(caps.get(key, 1)))

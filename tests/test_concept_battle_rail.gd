@@ -71,7 +71,7 @@ func _run() -> void:
     main.command_menu.open_for(main.board,"Batalla")
     assert(main.command_menu.tabs.get_tab_count() == 4)
     main.command_menu.hide()
-    assert(main.home_menu.primary_buttons["Multijugador"].disabled)
+    assert(not main.home_menu.primary_buttons["Multijugador"].disabled)
     assert(main.polished_status_card.is_ancestor_of(main.status_label))
     assert(main.polished_actions_card.is_ancestor_of(main.confirm_button))
 

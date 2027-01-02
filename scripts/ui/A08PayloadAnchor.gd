@@ -30,4 +30,4 @@ static func capture(scene:Node3D,id:String,cell:Vector2i,side:int,viewer:int) ->
                 top=maxf(top,point.y)
     if not is_finite(top):
         return {}
-    return {"id":id,"cell":cell,"side":side,"viewer":viewer,"top":top}
+    return {"id":id,"cell":cell,"side":side,"viewer":viewer,"top":top,"at":Vector2(model.position.x,model.position.z)}

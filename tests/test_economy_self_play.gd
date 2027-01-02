@@ -54,6 +54,15 @@ func _initialize() -> void:
     print("PASS economy AI self-play: 24 full games, legal city capture and budgeted reinforcement, fair fog")
     quit(0)
 
+# An order may only cancel a capture in progress (its infantry left or fell);
+# owners, money and everything else in the ledger must stay the same.
+static func _only_drops_captures(before: Dictionary, after: Dictionary) -> bool:
+    var expected: Dictionary = before.duplicate(true)
+    for i in range(expected["sites"].size()):
+        if not after["sites"][i].has("capture"):
+            expected["sites"][i].erase("capture")
+    return expected == after
+
 static func _battle(map_id: int, first: int, fog: bool, symmetric: bool, controls: Dictionary = {}) -> Dictionary:
     var relay_mode: bool = bool(controls.get("relay",true))
     var opening: bool = bool(controls.get("opening",false))
@@ -110,13 +119,13 @@ static func _battle(map_id: int, first: int, fog: bool, symmetric: bool, control
             match str(result.get("action","")):
                 "move":
                     replay = Session.move(old,str(result["unit_id"]),result["destination"])
-                    assert(next["economy"] == old["economy"])
+                    assert(_only_drops_captures(old["economy"],next["economy"]))
                     if fog:
                         assert(seen.has(result["destination"]))
                     assert(next["units"].size() == old["units"].size())
                 "attack":
                     replay = Session.attack(old,str(result["attacker_id"]),str(result["defender_id"]))
-                    assert(next["economy"] == old["economy"])
+                    assert(_only_drops_captures(old["economy"],next["economy"]))
                     # A normal shot can now damage TWO units: defender
                     # and attacking platform struck by a legal single counter.
                     var damaged_ids: Array[String] = []

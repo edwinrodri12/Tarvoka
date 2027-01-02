@@ -91,5 +91,7 @@ static func material(flash:bool) -> StandardMaterial3D:
         result.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
         _flash_material=result
     else:
+        # Black: the switches of the loose pieces of the units (BattleWarmup3D).
+        result.emission_enabled=true
         _smoke_material=result
     return result

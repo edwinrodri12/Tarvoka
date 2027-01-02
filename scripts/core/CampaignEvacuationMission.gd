@@ -4,6 +4,7 @@ class_name TarvokaCampaignEvacuationMission
 # C05 introduces the existing urban infantry profile, not a new family.
 # A visible scripted military advance creates pressure without civilian
 # targets, surprise reinforcements, or changes to global combat rules.
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
@@ -15,13 +16,14 @@ const Progression = preload("res://scripts/core/CampaignProgression.gd")
 
 const VERSION := 1
 const CHAPTER := "C05"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const TURN_LIMIT := 12
 const EXIT := Vector2i(1,4)
 const POSTS := {"north":Vector2i(4,2),"south":Vector2i(4,6)}
 const START_GROUPS := [Vector2i(3,3),Vector2i(3,5)]
 const ROAD := [Vector2i(2,4),Vector2i(3,4)]
 const BLOCKED := [Vector2i(4,4)]
-const ROSTER := {"C05_N":"line","C05_S":"assault","C05_G":"line","C05_R":"scout","C05_H":"line"}
+const ROSTER := {"C05_N":"line","C05_S":"assault","C05_G":"line","C05_R":"scout","C05_H":"line","V1":"apc"}
 const RIVAL := "C05_H"
 const EVENTS := {
     "north":"Paso norte asegurado.",
@@ -44,7 +46,10 @@ static func terrain() -> Array:
         map[cell.y][cell.x] = "forest"
     return map
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var map: Array = terrain()
     var army: Array = [
         Roles.make_unit("C05_N",0,Vector2i(5,2),"line"),
@@ -83,7 +88,7 @@ static func _living(state: Dictionary) -> int:
 
 static func _held(state: Dictionary,site: String) -> bool:
     for unit in state["field"]["units"]:
-        if unit["faction"] == 0 and unit["hp"] > 0 and unit["role"] in ["line","assault","scout"] and unit["pos"] == POSTS[site]:
+        if unit["faction"] == 0 and unit["hp"] > 0 and unit["role"] in ["line","assault","scout"] and unit["pos"] == Maps.at(state,POSTS)[site]:
             return true
     return false
 
@@ -93,14 +98,14 @@ static func _both_held(state: Dictionary) -> bool:
 # A closure never strands a group or unit on the cell it already occupies.
 # Unoccupied road cells close immediately; vacated cells close on next order.
 static func obstructions(state: Dictionary) -> Array[Vector2i]:
-    var result: Array[Vector2i] = [BLOCKED[0]]
+    var result: Array[Vector2i] = [Maps.at(state,BLOCKED)[0]]
     if state["route"] != "forest" and not state["road_lost"]:
         return result
-    var occupied: Array[Vector2i] = Civil.active_cells(state["groups"],EXIT,state["field"]["terrain"])
+    var occupied: Array[Vector2i] = Civil.active_cells(state["groups"],Maps.at(state,EXIT),state["field"]["terrain"])
     for unit in state["field"]["units"]:
         if unit["hp"] > 0:
             occupied.append(unit["pos"])
-    for cell in ROAD:
+    for cell in Maps.at(state,ROAD):
         if not cell in occupied:
             result.append(cell)
     return result
@@ -108,7 +113,7 @@ static func obstructions(state: Dictionary) -> Array[Vector2i]:
 static func _routing(state: Dictionary) -> Array:
     var map: Array = state["field"]["terrain"].duplicate(true)
     var blocked: Array[Vector2i] = obstructions(state)
-    blocked.append_array(Civil.active_cells(state["groups"],EXIT,map))
+    blocked.append_array(Civil.active_cells(state["groups"],Maps.at(state,EXIT),map))
     for cell in blocked:
         map[cell.y][cell.x] = "water"
     return map
@@ -130,7 +135,7 @@ static func capture(state: Dictionary,id: String,site: String) -> Dictionary:
     if index < 0:
         return _denied(state)
     var unit: Dictionary = state["field"]["units"][index]
-    if unit["role"] not in ["line","assault","scout"] or unit["pos"] != POSTS[site] or not Turns.can_act(unit,0):
+    if unit["role"] not in ["line","assault","scout"] or unit["pos"] != Maps.at(state,POSTS)[site] or not Turns.can_act(unit,0):
         return _denied(state)
     var next: Dictionary = state.duplicate(true)
     next["captured"].append(site)
@@ -157,21 +162,21 @@ static func choose_route(state: Dictionary,route: String) -> Dictionary:
 static func escort_quote(state: Dictionary,group: String,id: String) -> Dictionary:
     if not valid(state) or state["status"] != "active" or state["route"].is_empty():
         return {}
-    return Civil.quote(state["groups"],group,state["field"]["units"],id,0,EXIT,state["field"]["terrain"],obstructions(state))
+    return Civil.quote(state["groups"],group,state["field"]["units"],id,0,Maps.at(state,EXIT),state["field"]["terrain"],obstructions(state))
 
 static func escort(state: Dictionary,group: String,id: String,destination: Vector2i) -> Dictionary:
     if not escort_quote(state,group,id).has(destination):
         return _denied(state)
-    var result: Dictionary = Civil.advance(state["groups"],group,state["field"]["units"],id,0,destination,EXIT,state["field"]["terrain"],obstructions(state))
+    var result: Dictionary = Civil.advance(state["groups"],group,state["field"]["units"],id,0,destination,Maps.at(state,EXIT),state["field"]["terrain"],obstructions(state))
     if not result["valid"]:
         return _denied(state)
     var next: Dictionary = state.duplicate(true)
     next["groups"] = result["groups"]
     next["field"]["units"] = result["units"]
     var fresh: Array = []
-    if destination == EXIT:
+    if destination == Maps.at(state,EXIT):
         _event(next,"first" if group == Civil.IDS[0] else "second",fresh)
-    if Civil.evacuated_count(next["groups"],EXIT,next["field"]["terrain"]) == 2:
+    if Civil.evacuated_count(next["groups"],Maps.at(state,EXIT),next["field"]["terrain"]) == 2:
         if next["route"] == "road" and not _both_held(next) and not next["road_lost"]:
             next["road_lost"] = true
             _event(next,"road_lost",fresh)
@@ -187,7 +192,7 @@ static func end_turn(state: Dictionary) -> Dictionary:
     if _living(next) == 0:
         next["status"] = "failed"
         next["failure"] = "lost_forces"
-    elif next["turn"] == TURN_LIMIT:
+    elif next["turn"] == Level.limit(state,TURN_LIMIT,CHAPTER):
         next["status"] = "failed"
         next["failure"] = "timeout"
     else:
@@ -199,15 +204,15 @@ static func end_turn(state: Dictionary) -> Dictionary:
             next["pause_turn"] = next["turn"]
             _event(next,"pause",fresh)
         elif next["enemy_steps"] < 3:
-            var target := Vector2i(7-int(next["enemy_steps"]),4)
+            var target: Vector2i = Maps.at(next,Vector2i(7-int(next["enemy_steps"]),4))
             var action: Dictionary = Move.move(next["field"]["units"],RIVAL,target,1,_routing(next))
             if action.get("valid",false):
                 next["field"]["units"] = action["units"]
                 next["enemy_steps"] += 1
         next["turn"] += 1
         next["field"]["units"] = Turns.begin_turn(next["field"]["units"],0)
-        next["groups"] = Civil.begin_turn(next["groups"],EXIT,next["field"]["terrain"])
-        if next["turn"] == TURN_LIMIT-4:
+        next["groups"] = Civil.begin_turn(next["groups"],Maps.at(state,EXIT),next["field"]["terrain"])
+        if next["turn"] == Level.limit(state,TURN_LIMIT,CHAPTER)-4:
             _event(next,"warning",fresh)
     return {"valid":true,"state":next,"events":fresh}
 
@@ -226,9 +231,9 @@ static func observed(state: Dictionary) -> Dictionary:
     if not valid(state):
         return {}
     return {"field":state["field"].duplicate(true),"groups":state["groups"].duplicate(true),"captured":state["captured"].duplicate(),
-        "sites":POSTS.duplicate(),"exit":EXIT,"obstructions":obstructions(state),"route":state["route"],"road_lost":state["road_lost"],
+        "sites":Maps.at(state,POSTS).duplicate(),"exit":Maps.at(state,EXIT),"obstructions":obstructions(state),"route":state["route"],"road_lost":state["road_lost"],
         "held":{"north":_held(state,"north"),"south":_held(state,"south")},"pause_pending":not state["route"].is_empty() and state["pause_turn"] == 0,
-        "turn":state["turn"],"limit":TURN_LIMIT,"status":state["status"],"failure":state["failure"],"events_seen":state["events_seen"].duplicate()}
+        "turn":state["turn"],"limit":Level.limit(state,TURN_LIMIT,CHAPTER),"status":state["status"],"failure":state["failure"],"events_seen":state["events_seen"].duplicate()}
 
 static func _field_wire(field: Dictionary) -> String:
     var detached: Dictionary = field.duplicate(true)
@@ -239,9 +244,9 @@ static func valid(state: Dictionary) -> bool:
     return _valid(state,false)
 
 static func _valid(state: Dictionary,allow_loss: bool) -> bool:
-    if state.size() != 13 or state.get("id") != CHAPTER or not state.get("version") is int or state["version"] != VERSION:
+    if not Level.fits(state,13) or state.get("id") != CHAPTER or not state.get("version") is int or state["version"] != VERSION:
         return false
-    if not state.get("turn") is int or state["turn"] < 1 or state["turn"] > TURN_LIMIT:
+    if not state.get("turn") is int or state["turn"] < 1 or state["turn"] > Level.limit(state,TURN_LIMIT,CHAPTER):
         return false
     if state.get("status") not in ["active","completed","failed"] or not state.get("failure") is String:
         return false
@@ -254,9 +259,9 @@ static func _valid(state: Dictionary,allow_loss: bool) -> bool:
     if not state.get("groups") is Array or not state.get("events_seen") is Array or not state.get("field") is Dictionary:
         return false
     var field: Dictionary = state["field"]
-    if field.size() != 3 or field.get("faction") != 0 or field.get("terrain") != terrain() or not field.get("units") is Array or field["units"].size() != ROSTER.size():
+    if field.size() != 3 or field.get("faction") != 0 or field.get("terrain") != Maps.expected(CHAPTER,state,terrain()) or not field.get("units") is Array or field["units"].size() != Maps.present(state,ROSTER).size():
         return false
-    if not Civil.valid(state["groups"],EXIT,field["terrain"]):
+    if not Civil.valid(state["groups"],Maps.at(state,EXIT),field["terrain"]):
         return false
     var captured := {}
     for site in state["captured"]:
@@ -271,10 +276,10 @@ static func _valid(state: Dictionary,allow_loss: bool) -> bool:
         if state["pause_turn"] != 0 or state["road_lost"]:
             return false
         for i in range(2):
-            if state["groups"][i]["pos"] != START_GROUPS[i] or state["groups"][i]["moved"]:
+            if state["groups"][i]["pos"] != Maps.at(state,START_GROUPS)[i] or state["groups"][i]["moved"]:
                 return false
-    var active: Array[Vector2i] = Civil.active_cells(state["groups"],EXIT,field["terrain"])
-    if BLOCKED[0] in active:
+    var active: Array[Vector2i] = Civil.active_cells(state["groups"],Maps.at(state,EXIT),field["terrain"])
+    if Maps.at(state,BLOCKED)[0] in active:
         return false
     var seen := {}
     for unit in field["units"]:
@@ -285,9 +290,10 @@ static func _valid(state: Dictionary,allow_loss: bool) -> bool:
         var side: int = 1 if id == RIVAL else 0
         if unit.get("role") != ROSTER[id] or unit.get("faction") != side or not unit.get("pos") is Vector2i or not unit.get("hp") is int or not unit.get("acted") is bool:
             return false
-        if unit["pos"] in BLOCKED or (unit["hp"] > 0 and unit["pos"] in active):
+        if unit["pos"] in Maps.at(state,BLOCKED) or (unit["hp"] > 0 and unit["pos"] in active):
             return false
         var canonical: Dictionary = Roles.make_unit(id,side,unit["pos"],ROSTER[id])
+        Level.arm(canonical,Level.of(state),CHAPTER)
         if unit["hp"] < 0 or unit["hp"] > canonical["hp"]:
             return false
         canonical["hp"] = unit["hp"]
@@ -298,7 +304,7 @@ static func _valid(state: Dictionary,allow_loss: bool) -> bool:
             canonical["moved"] = unit["moved"]
         if canonical != unit or (unit["acted"] and not unit.get("moved",false)):
             return false
-        if id == RIVAL and (unit["pos"] != Vector2i(8-int(state["enemy_steps"]),4) or unit["hp"] != int(Roles.PROFILES["line"]["hp"]) or unit["acted"]):
+        if id == RIVAL and (unit["pos"] != Maps.at(state,Vector2i(8-int(state["enemy_steps"]),4)) or unit["hp"] != int(Roles.PROFILES["line"]["hp"]) or unit["acted"]):
             return false
     if _field_wire(field).is_empty():
         return false
@@ -313,7 +319,7 @@ static func _valid(state: Dictionary,allow_loss: bool) -> bool:
         expected.append("first")
     if state["groups"][1]["arrived"]:
         expected.append("second")
-    if state["turn"] >= TURN_LIMIT-4:
+    if state["turn"] >= Level.limit(state,TURN_LIMIT,CHAPTER)-4:
         expected.append("warning")
     if state["status"] == "completed":
         expected.append("success")
@@ -332,7 +338,7 @@ static func _valid(state: Dictionary,allow_loss: bool) -> bool:
         for after in ["pause","road_lost","first","second"]:
             if events.has(after) and state["events_seen"].find(after) <= at:
                 return false
-    var count: int = Civil.evacuated_count(state["groups"],EXIT,field["terrain"])
+    var count: int = Civil.evacuated_count(state["groups"],Maps.at(state,EXIT),field["terrain"])
     var living: int = _living(state)
     match state["status"]:
         "active":
@@ -340,7 +346,7 @@ static func _valid(state: Dictionary,allow_loss: bool) -> bool:
         "completed":
             return count == 2 and living > 0 and captured.size() == 2 and not state["route"].is_empty() and state["failure"].is_empty() and state["events_seen"].back() == "success" and (state["route"] != "road" or state["road_lost"] or _both_held(state))
         "failed":
-            return count < 2 and ((state["failure"] == "lost_forces" and living == 0) or (state["failure"] == "timeout" and living > 0 and state["turn"] == TURN_LIMIT))
+            return count < 2 and ((state["failure"] == "lost_forces" and living == 0) or (state["failure"] == "timeout" and living > 0 and state["turn"] == Level.limit(state,TURN_LIMIT,CHAPTER)))
     return false
 
 static func encode(state: Dictionary) -> String:
@@ -376,7 +382,7 @@ static func decode(raw: String) -> Dictionary:
         if not group is Dictionary or not group.get("pos") is Array:
             return {}
         var pos: Array = group["pos"]
-        if pos.size() != 2 or not _whole(pos[0]) or not _whole(pos[1]) or pos[0] < 0 or pos[0] >= 10 or pos[1] < 0 or pos[1] >= 8:
+        if pos.size() != 2 or not _whole(pos[0]) or not _whole(pos[1]) or pos[0] < 0 or pos[0] >= Maps.SIZE.x or pos[1] < 0 or pos[1] >= Maps.SIZE.y:
             return {}
         group["pos"] = Vector2i(int(pos[0]),int(pos[1]))
     var field: Dictionary = Codec.decode(JSON.stringify(data["field"]))

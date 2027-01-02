@@ -5,7 +5,7 @@ static func definition() -> Dictionary:
         "title":"La victoria que nos separó","faction":0,"counterpart":"RIBERA · OPERACIÓN CONJUNTA",
         "briefing":"Alianza Norte necesita abrir el paso fluvial. Sus socios exigen la entrega del inventario del Sindicato antes de mantener la escolta.",
         "objective":"Con G toma el puente y con R recupera la aduana. Mantén ambas posiciones durante la respuesta enemiga.",
-        "optional":"Retira al A04 a la pista si quieres conservar la grabación. Selecciona la unidad y usa APOYO sobre cada marcador.",
+        "optional":"Retira al dron de combate a la pista si quieres conservar la grabación. Selecciona la unidad y usa APOYO sobre cada marcador.",
         "closing":"El puente quedó abierto. Los socios de Norte retiran sus patrullas al ver las cifras del convoy. Ónix pide nueve minutos de registros para explicar el apagón.",
         "limit":8,"map":["ff.^..^..f",".===f..=..","..=======.","ff..~~..f.","==========","...f~~..ff","..========","f..f~~..ff"],
         "units":{"G":["line",2,4],"R":["scout",2,6],"U":["ucav",2,2],"A":["mobile_aa",3,3],
@@ -19,8 +19,8 @@ static func definition() -> Dictionary:
             "tape":{"cell":Vector2i(2,2),"actor":"U","label":"PISTA","after":["bridge"]}
         },
         "required":["bridge","customs"],"round":resolve,"victory":victory,"progress":progress,
-        "events":{"support":"La retaguardia rescatada en C24 entregó una segunda carga para el A04.",
-            "isolated":"El repliegue occidental dejó una sola carga para el A04.",
+        "events":{"support":"La retaguardia rescatada en C24 entregó una segunda carga para el dron de combate.",
+            "isolated":"El repliegue occidental dejó una sola carga para el dron de combate.",
             "bridge":"NORTE: Puente abierto. Mantengan una escuadra en el cruce.",
             "customs":"ADUANA: El manifiesto coincide con las cifras de Violeta. Nuestros socios suspenden la operación.",
             "tape":"PISTA: Copia del vuelo archivada para la investigación."}

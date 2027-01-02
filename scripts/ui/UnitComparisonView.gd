@@ -52,8 +52,8 @@ func _portrait(parent: Container, data: Dictionary, side: String, tint: Color) -
     if data.get("attack_text") is String:
         # U1: explicit "moves by" vs "can attack" from the shared profile.
         _text(labels,str(data["attack_text"]),12)
-        _text(labels,str(data.get("range_text","")),12,Color("#B3CEDD"))
-        _text(cell,str(data.get("moves_text","")),12,Color("#B3CEDD"))
+        _text(labels,str(data.get("range_text","")),13,Color("#B3CEDD"))
+        _text(cell,str(data.get("moves_text","")),13,Color("#B3CEDD"))
     else:
         _text(labels,"%s · Blanco: %s" % [
             _domain_text(str(data.get("domain",""))),
@@ -69,7 +69,7 @@ func _portrait(parent: Container, data: Dictionary, side: String, tint: Color) -
     if bool(data.get("road_fast",false)):
         logistics.append("Carretera x2")
     if not logistics.is_empty():
-        _text(cell," · ".join(logistics),12,Color("#B3D2C3"))
+        _text(cell," · ".join(logistics),13,Color("#B3D2C3"))
 
 # Fixed-width labels avoid the Godot GridContainer shrink-to-one-character
 # issue when attribute names and two values share a compact landscape panel.
@@ -78,7 +78,7 @@ func _metric_row(parent: VBoxContainer, title: String, a: String, b: String = ""
     row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     row.add_theme_constant_override("separation",8)
     parent.add_child(row)
-    var metric := _text(row,title,12,Color("#F1D58C") if header else Color("#B3CEDD"))
+    var metric := _text(row,title,13,Color("#F1D58C") if header else Color("#B3CEDD"))
     metric.custom_minimum_size.x = 148
     metric.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     metric.autowrap_mode = TextServer.AUTOWRAP_OFF
@@ -135,7 +135,7 @@ func show_comparison(result: Dictionary, tint: Color = Color("#2375F3")) -> void
         _text(_content,"B: %s" % str(right.get("reason","")),13,
             Color("#A9DBAF") if bool(right.get("available",false)) else Color("#EEBC91"))
         _text(_content,"Función B: %s" % str(right.get("note","")),13)
-        _text(_content,"El valor más alto no siempre es mejor: precio, objetivos y alcance mínimo importan.",12,Color("#AFC5D2"))
+        _text(_content,"El valor más alto no siempre es mejor: precio, objetivos y alcance mínimo importan.",13,Color("#AFC5D2"))
     _rendered_projection=result.duplicate(true)
     _rendered_tint=tint
     show()

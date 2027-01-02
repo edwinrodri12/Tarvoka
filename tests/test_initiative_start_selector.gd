@@ -24,7 +24,7 @@ func _run() -> void:
     opener.select(1)
     screen._new_game()
     assert(board.state == initial)
-    assert(screen.new_game_dialog.dialog_text.contains("Comienza Rojo"))
+    assert(screen.new_game_dialog.dialog_text.contains("Empieza el rival"))
 
     # Starting as the AI must execute precisely one complete red turn,
     # then return to the human. The player's original factory cash and

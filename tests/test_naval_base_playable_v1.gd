@@ -15,6 +15,7 @@ const Logistics=preload("res://scripts/core/Logistics.gd")
 const OUTPUT:String="res://artifacts/naval_base_battle_v1"
 
 func _initialize() -> void:
+    preload("res://tests/reduced_models.gd").buildings()
     call_deferred("_run")
 
 static func find_naval(scene:Node3D,cell:Vector2i) -> Node3D:

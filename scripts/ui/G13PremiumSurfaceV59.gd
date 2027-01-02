@@ -232,7 +232,7 @@ static func _glass_texture()->Texture2D:
     return _window_reflection
 
 static func _glass_coat(source:StandardMaterial3D)->StandardMaterial3D:
-    var coat:=source.duplicate(true) as StandardMaterial3D
+    var coat:=source.duplicate() as StandardMaterial3D
     coat.albedo_color=Color(0.94,0.98,1.0)
     coat.albedo_texture=_glass_texture()
     coat.uv1_triplanar=true
@@ -255,7 +255,7 @@ static func _color_boost(c:Color)->Color:
         minf(1.0,c.s*1.15),minf(1.0,c.v*1.10),c.a)
 
 static func _paint_coat(source:StandardMaterial3D)->StandardMaterial3D:
-    var coat:=source.duplicate(true) as StandardMaterial3D
+    var coat:=source.duplicate() as StandardMaterial3D
     coat.albedo_color=_color_boost(source.albedo_color)
     coat.roughness=clampf(source.roughness-0.075,0.24,0.72)
     coat.clearcoat_enabled=true
@@ -265,7 +265,7 @@ static func _paint_coat(source:StandardMaterial3D)->StandardMaterial3D:
 
 static func _rubber_coat(source:StandardMaterial3D,
         kind:String)->StandardMaterial3D:
-    var coat:=source.duplicate(true) as StandardMaterial3D
+    var coat:=source.duplicate() as StandardMaterial3D
     coat.albedo_color=Color(
         "#212526" if kind=="casing" else (
         "#242829" if kind=="tread" else "#222628"))
@@ -278,7 +278,7 @@ static func _rubber_coat(source:StandardMaterial3D,
 
 static func _machined_coat(source:StandardMaterial3D
         )->StandardMaterial3D:
-    var coat:=source.duplicate(true) as StandardMaterial3D
+    var coat:=source.duplicate() as StandardMaterial3D
     coat.metallic=0.79
     coat.roughness=0.34
     coat.clearcoat_enabled=false

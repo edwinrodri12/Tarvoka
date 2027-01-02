@@ -4,6 +4,7 @@ class_name TarvokaCampaignReconMission
 # C02 is a peaceful recon field, NOT a skirmish with fake hostile soldiers.
 # Movement and sight reuse the authoritative core. Mission completion is
 # confirmation + explicit extraction; no elimination winner is consulted.
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
@@ -14,19 +15,27 @@ const Codec = preload("res://scripts/core/SaveCodec.gd")
 
 const VERSION := 1
 const CHAPTER := "C02"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const TURN_LIMIT := 10
 const EXTRACTION := Vector2i(1,4)
 const REPEATERS := {"R1":Vector2i(5,1),"R2":Vector2i(7,5)}
 # Prototype observation markers, never units, blockers or attack targets.
 const NEUTRAL := {"N1":Vector2i(5,0),"N2":Vector2i(9,5)}
-const ROSTER := {"C02_S1":"scout","C02_S2":"scout","C02_G1":"line"}
+const ROSTER := {"C02_S1":"scout","C02_S2":"scout","C02_G1":"line","V1":"uav_recon"}
+const READERS := ["scout","uav_recon"]
 const EVENTS := {
     "contact":"Contactos en el corredor. No hay confirmación de hostilidad.",
     "records":"Dos minutos sin registro central. Conserva ambas copias.",
     "extraction":"Nudo Siete solicita técnicos: inestabilidad en alimentación secundaria."
 }
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    var state: Dictionary = Maps.expand(CHAPTER,_opening(),edition)
+    # What the scouts see first depends on the map.
+    _observe(state)
+    return state if valid(state) else {}
+
+static func _opening() -> Dictionary:
     var units: Array = [
         Roles.make_unit("C02_S1",0,Vector2i(1,3),"scout"),
         Roles.make_unit("C02_S2",0,Vector2i(1,5),"scout"),
@@ -48,9 +57,11 @@ static func _scout_count(field: Dictionary) -> int:
             count += 1
     return count
 
-static func _scout_at(field: Dictionary, position: Vector2i, radius: int) -> bool:
+# The drone reads a repeater as well as a scout does. It is not a scout: it
+# carries nobody out and the mission does not outlive the team on foot.
+static func _scout_at(field: Dictionary, position: Vector2i, radius: int, roles: Array = ["scout"]) -> bool:
     for unit in field.get("units",[]):
-        if not unit is Dictionary or unit.get("role") != "scout" or unit.get("faction") != 0 or int(unit.get("hp",0)) <= 0:
+        if not unit is Dictionary or unit.get("role") not in roles or unit.get("faction") != 0 or int(unit.get("hp",0)) <= 0:
             continue
         var cell: Vector2i = unit["pos"]
         if absi(cell.x-position.x)+absi(cell.y-position.y) <= radius:
@@ -66,12 +77,12 @@ static func _observe(state: Dictionary) -> Array:
     var fresh: Array = []
     var sight: Dictionary = Visibility.visible_cells(state["field"],0)
     for id in NEUTRAL:
-        if sight.has(NEUTRAL[id]) and not id in state["seen_neutral"]:
+        if sight.has(Maps.at(state,NEUTRAL)[id]) and not id in state["seen_neutral"]:
             state["seen_neutral"].append(id)
     if not state["seen_neutral"].is_empty():
         _event(state,"contact",fresh)
     for id in REPEATERS:
-        if not id in state["confirmed"] and sight.has(REPEATERS[id]) and _scout_at(state["field"],REPEATERS[id],1):
+        if not id in state["confirmed"] and sight.has(Maps.at(state,REPEATERS)[id]) and _scout_at(state["field"],Maps.at(state,REPEATERS)[id],1,READERS):
             state["confirmed"].append(id)
     if state["confirmed"].size() == REPEATERS.size():
         _event(state,"records",fresh)
@@ -105,7 +116,7 @@ static func end_turn(state: Dictionary) -> Dictionary:
     if _scout_count(next["field"]) == 0:
         next["status"] = "failed"
         next["failure"] = "lost_scouts"
-    elif int(next["turn"]) == TURN_LIMIT:
+    elif int(next["turn"]) == Level.limit(state,TURN_LIMIT,CHAPTER):
         next["status"] = "failed"
         next["failure"] = "timeout"
     else:
@@ -115,7 +126,7 @@ static func end_turn(state: Dictionary) -> Dictionary:
     return {"valid":true,"state":next,"events":fresh}
 
 static func extract(state: Dictionary) -> Dictionary:
-    if not valid(state) or state["status"] != "active" or state["confirmed"].size() != REPEATERS.size() or not _scout_at(state["field"],EXTRACTION,0):
+    if not valid(state) or state["status"] != "active" or state["confirmed"].size() != REPEATERS.size() or not _scout_at(state["field"],Maps.at(state,EXTRACTION),0):
         return _denied(state)
     var next: Dictionary = state.duplicate(true)
     next["status"] = "completed"
@@ -137,13 +148,13 @@ static func observed(state: Dictionary) -> Dictionary:
     var contacts: Array = []
     for id in NEUTRAL:
         if id in state["seen_neutral"]:
-            contacts.append({"id":id,"pos":NEUTRAL[id],"visible":sight.has(NEUTRAL[id]),"hostile":false,"targetable":false})
+            contacts.append({"id":id,"pos":Maps.at(state,NEUTRAL)[id],"visible":sight.has(Maps.at(state,NEUTRAL)[id]),"hostile":false,"targetable":false})
     return {"field":Visibility.observed_state(field,0),"visible":sight.keys(),
-        "explored":explored.keys(),"neutral":contacts,"repeaters":REPEATERS.duplicate(),
-        "extraction":EXTRACTION,"confirmed":state["confirmed"].duplicate(),
-        "turn":state["turn"],"limit":TURN_LIMIT,"status":state["status"],
+        "explored":explored.keys(),"neutral":contacts,"repeaters":Maps.at(state,REPEATERS).duplicate(),
+        "extraction":Maps.at(state,EXTRACTION),"confirmed":state["confirmed"].duplicate(),
+        "turn":state["turn"],"limit":Level.limit(state,TURN_LIMIT,CHAPTER),"status":state["status"],
         "failure":state["failure"],"events_seen":state["events_seen"].duplicate(),
-        "can_extract":state["status"] == "active" and state["confirmed"].size() == REPEATERS.size() and _scout_at(field,EXTRACTION,0)}
+        "can_extract":state["status"] == "active" and state["confirmed"].size() == REPEATERS.size() and _scout_at(field,Maps.at(state,EXTRACTION),0)}
 
 # Adapter solely for the existing v1 wire codec: it requires a derived
 # elimination winner. This transient field never exists in the mission
@@ -167,9 +178,9 @@ static func valid(state: Dictionary) -> bool:
     return _valid(state,false)
 
 static func _valid(state: Dictionary, allow_unresolved_loss: bool) -> bool:
-    if state.size() != 9 or state.get("id") != CHAPTER or not state.get("version") is int or state["version"] != VERSION:
+    if not Level.fits(state,9) or state.get("id") != CHAPTER or not state.get("version") is int or state["version"] != VERSION:
         return false
-    if not state.get("turn") is int or int(state["turn"]) < 1 or int(state["turn"]) > TURN_LIMIT:
+    if not state.get("turn") is int or int(state["turn"]) < 1 or int(state["turn"]) > Level.limit(state,TURN_LIMIT,CHAPTER):
         return false
     if state.get("status") not in ["active","completed","failed"] or not state.get("failure") is String:
         return false
@@ -180,7 +191,7 @@ static func _valid(state: Dictionary, allow_unresolved_loss: bool) -> bool:
     var field: Dictionary = state["field"]
     if field.size() != 6 or field.has("winner") or field.get("faction") != 0 or field.get("fog_enabled") != true:
         return false
-    if field.get("terrain") != Scenarios.terrain(1) or not field.get("units") is Array or field["units"].size() != ROSTER.size():
+    if field.get("terrain") != Maps.expected(CHAPTER,state,Scenarios.terrain(1)) or not field.get("units") is Array or field["units"].size() != Maps.present(state,ROSTER).size():
         return false
     if not field.get("explored") is Dictionary or not field.get("contacts") is Dictionary or field["contacts"] != {"0":{},"1":{}}:
         return false
@@ -206,16 +217,16 @@ static func _valid(state: Dictionary, allow_unresolved_loss: bool) -> bool:
     var known: Dictionary = Visibility.explored_cells(field,0)
     var sight: Dictionary = Visibility.visible_cells(field,0)
     for id in NEUTRAL:
-        if sight.has(NEUTRAL[id]) and not id in state["seen_neutral"]:
+        if sight.has(Maps.at(state,NEUTRAL)[id]) and not id in state["seen_neutral"]:
             return false
     for id in REPEATERS:
-        if sight.has(REPEATERS[id]) and _scout_at(field,REPEATERS[id],1) and not id in state["confirmed"]:
+        if sight.has(Maps.at(state,REPEATERS)[id]) and _scout_at(field,Maps.at(state,REPEATERS)[id],1,READERS) and not id in state["confirmed"]:
             return false
     for id in state["confirmed"]:
-        if not known.has(REPEATERS[id]):
+        if not known.has(Maps.at(state,REPEATERS)[id]):
             return false
     for id in state["seen_neutral"]:
-        if not known.has(NEUTRAL[id]):
+        if not known.has(Maps.at(state,NEUTRAL)[id]):
             return false
     if ("contact" in state["events_seen"]) != (not state["seen_neutral"].is_empty()):
         return false
@@ -228,9 +239,9 @@ static func _valid(state: Dictionary, allow_unresolved_loss: bool) -> bool:
         "active":
             return state["failure"].is_empty() and (living > 0 or allow_unresolved_loss)
         "completed":
-            return state["failure"].is_empty() and state["confirmed"].size() == REPEATERS.size() and _scout_at(field,EXTRACTION,0)
+            return state["failure"].is_empty() and state["confirmed"].size() == REPEATERS.size() and _scout_at(field,Maps.at(state,EXTRACTION),0)
         "failed":
-            return (state["failure"] == "lost_scouts" and living == 0) or (state["failure"] == "timeout" and state["turn"] == TURN_LIMIT and living > 0)
+            return (state["failure"] == "lost_scouts" and living == 0) or (state["failure"] == "timeout" and state["turn"] == Level.limit(state,TURN_LIMIT,CHAPTER) and living > 0)
     return false
 
 static func encode(state: Dictionary) -> String:

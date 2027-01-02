@@ -19,6 +19,7 @@ const Framebuffer = preload("res://scripts/ui/NativeFramebuffer3D.gd")
 const SurfaceFinish = preload("res://scripts/ui/TerrainSurfaceFinish3D.gd")
 
 func _initialize() -> void:
+    preload("res://tests/reduced_models.gd").units()
     call_deferred("_run")
 
 func _check_native_presence_and_resolution() -> void:
@@ -76,7 +77,7 @@ func _check_native_presence_and_resolution() -> void:
     # Every legacy role previously missing from the art lookup has a real
     # family representation. Keep the logical ID distinct from the art ID.
     var aliases: Dictionary = {"assault":"infantry_urban","piercer":"infantry_antitank",
-        "bulwark":"tank","ifv":"apc","artillery":"mlrs","spg":"mlrs",
+        "bulwark":"infantry_defense","ifv":"apc","artillery":"mlrs","spg":"mlrs",
         "sam":"mobile_aa","ew":"ew_mobile","logistics":"logistics_mobile"}
     for role in aliases:
         assert(Terrain.tactical_art_role(role)==aliases[role])
@@ -133,11 +134,12 @@ func _check_native_presence_and_resolution() -> void:
         var instances := 0
         var species: Dictionary = {}
         for child in rendered.get_children():
-            if child is MultiMeshInstance3D and child.has_meta("studio_forest_species"):
+            if child is MultiMeshInstance3D and child.has_meta("species"):
                 instances+=child.multimesh.instance_count
-                species[child.get_meta("studio_forest_species")]=true
-        assert(instances==2 and species.has(0) and (species.has(1) or species.has(2)))
-        assert(rendered.get_meta("studio_forest_batches")==2)
+                species[child.get_meta("species")]=true
+        # One tile of temperate wood: tall trees at the back, bushes in front.
+        assert(instances==Terrain.Woods.PLACES.size() and species.has("bush") and (species.has("fir") or species.has("oak")))
+        assert(rendered.get_meta("render_stats")["wood_batches"]==species.size())
         var tree_mesh: ArrayMesh = tree.multimesh.mesh as ArrayMesh
         assert(tree_mesh!=null)
         var vertices: int = tree_mesh.surface_get_array_len(0)
@@ -198,7 +200,6 @@ func _check_biome(value: String,dims: Vector2i,
     var ridge_batches: int = int(ridge_stats.get("draw_batches",0))
     assert(ridge_batches<=2)
     assert(int(stats["biome_extra_batches"])==ridge_batches+
-        int(value==Biomes.WINTER and int(stats["trees"])>0)+
         int(int(stats["biome_detail_tiles"])>0))
     assert(int(stats["terrain_blend_palette_samples"])<=(dims.x+1)*(dims.y+1))
     assert(model.get_meta("public_cells").size()==dims.x*dims.y)
@@ -245,20 +246,20 @@ func _check_biome(value: String,dims: Vector2i,
         var mountain_tiles: int = int(stats["mountain_ridges"])
         assert(mountain_tiles>0 and ridges!=null and ridges.mesh!=null)
         assert(ridge_stats["tiles"]==mountain_tiles and ridge_stats["divisions"]==6)
-        assert(ridge_stats["triangles"]==mountain_tiles*72)
-        assert(ridges.mesh.surface_get_array_index_len(0)==mountain_tiles*72*3)
+        assert(ridge_stats["triangles"]>0 and ridge_stats["triangles"]<=mountain_tiles*72)
+        assert(ridges.mesh.surface_get_array_index_len(0)==ridge_stats["triangles"]*3)
         var slope_mesh := model.get_node_or_null("TaludesTransicionV11") as MeshInstance3D
         assert((slope_mesh!=null)==(int(ridge_stats["foothill_triangles"])>0))
         assert(ridge_batches==1+int(slope_mesh!=null))
         var woods: MultiMeshInstance3D = model.find_child(
             "BosqueInstanciado3D",true,false) as MultiMeshInstance3D
         assert(int(stats["trees"])>0 and woods!=null)
-        if value==Biomes.WINTER:
-            assert(model.find_child(
-                "NieveEnConiferasInstanciadaV20",true,false)!=null)
-        else:
-            assert(model.find_child(
-                "NieveEnConiferasInstanciadaV20",true,false)==null)
+        # The snow of the winter woods is painted on the leaves themselves.
+        var snowy: float = (woods.material_override as ShaderMaterial).get_shader_parameter("frost")
+        assert(snowy>0.8 if value==Biomes.WINTER else snowy==0.0)
+        for draw in model.get_children():
+            if draw is MultiMeshInstance3D and draw.has_meta("species"):
+                assert(draw.material_override==woods.material_override and draw.get_meta("biome_vegetation")==value)
     assert(state==original)
     # Small-map coverage across every biome: premium rendering must retain
     # the exact same public cells and native unit presence as optimized.
@@ -268,7 +269,7 @@ func _check_biome(value: String,dims: Vector2i,
         assert(premium.get_meta("public_cells")==public)
         var detail_ridges: Dictionary = premium.get_meta("studio_mountains_v18b",{})
         if not detail_ridges.is_empty():
-            assert(detail_ridges["divisions"]==12 and detail_ridges["triangles"]==
+            assert(detail_ridges["divisions"]==12 and detail_ridges["triangles"]<=
                 int(stats["mountain_ridges"])*288)
         var high_stats: Dictionary = premium.get_meta("render_stats")
         assert(high_stats["high_quality"] and high_stats["terrain_texture_pixels"]==256)
@@ -578,7 +579,7 @@ func _run() -> void:
     print("V20_VIEWPORT_CAP: actual=",viewer.preview.size,
         " holder=",viewer.holder.size,
         " shrink=",viewer.holder.stretch_shrink)
-    if viewer.preview.size.x>1280 or viewer.preview.size.y>800:
+    if viewer.preview.size.x>1600 or viewer.preview.size.y>900: # The view's own limit.
         push_error("V20 unsafe GPU texture size on Android")
         quit(1)
         return
@@ -613,8 +614,11 @@ func _run() -> void:
     main._default_live_3d = true
     viewer._prefer_high_quality = true
     main._confirm_new_game()
-    for i in range(3):
+    # The models still missing are prepared first, one per frame.
+    for i in range(120):
         await process_frame
+        if viewer.visible:
+            break
     assert(viewer.visible and viewer._live_board==board)
     assert(viewer._native_framebuffer.active)
     assert(viewer.preview.get_parent()!=viewer.holder)

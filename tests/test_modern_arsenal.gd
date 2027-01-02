@@ -11,7 +11,7 @@ const Codec = preload("res://scripts/core/SaveCodec.gd")
 
 func _initialize() -> void:
     assert(Roles.ORDER.size() == 5)
-    assert(Arsenal.ORDER.size() == 27)
+    assert(Arsenal.ORDER.size() == 31)
     var codes := {}
     var counts := {"ground":0, "air":0, "naval":0}
     var legacy: Dictionary = Roles.make_unit("A", 0, Vector2i(1,2), "line")
@@ -56,8 +56,8 @@ func _initialize() -> void:
         assert(not Economy.can_purchase(ground_only_factory,Vector2i(0,3),role))
         assert(not Session.purchase(ground_only_factory,Vector2i(0,3),role)["valid"])
 
-    assert(codes.size() == 27)
-    assert(counts == {"ground":11,"air":8,"naval":8})
+    assert(codes.size() == 31)
+    assert(counts == {"ground":15,"air":8,"naval":8})
     assert(Roles.valid("line") and Roles.valid("scout") and Roles.valid("bulwark"))
     assert(Roles.valid("piercer") and Roles.valid("artillery"))
     for bad_role in ["alien","spacelaser","", "orbital"]:
@@ -86,5 +86,5 @@ func _initialize() -> void:
     assert(Session.attack(sea,"P","S")["valid"])
     assert(not Codec.encode(sea).is_empty())
 
-    print("PASS modern arsenal: 32 profiles, 11 new land+8 air+8 naval, 27 valid JSON, strict no premature production, combat")
+    print("PASS modern arsenal: 36 profiles, 15 new land+8 air+8 naval, 31 valid JSON, strict no premature production, combat")
     quit(0)

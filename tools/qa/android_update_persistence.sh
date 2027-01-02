@@ -54,10 +54,36 @@ reject_install() {
   snapshot "$stage"
   cmp "$OUT/$baseline.sha256" "$OUT/$stage.sha256"
 }
+# Android says that it has booted before its home screen is there. An app
+# opened in between never started: home came to the front, `monkey` said that
+# all was well and nobody answered for three minutes. Three equal looks.
+home_is_ready() {
+  local line previous="" streak=0
+  for _ in $(seq 1 45); do
+    line=$(adb shell dumpsys window displays | grep -E '^[[:space:]]*mCurrentFocus=Window\{' | head -n 1 || true)
+    if [[ -n "$line" && "$line" == "$previous" ]]; then
+      streak=$((streak + 1))
+    else
+      streak=1
+    fi
+    previous="$line"
+    if [[ -n "$line" && "$streak" -ge 3 ]]; then
+      printf '%s\n' "$line" > "$OUT/home.txt"
+      return 0
+    fi
+    sleep 2
+  done
+  echo 'EMULATOR_INFRASTRUCTURE_FAILURE: the home screen never settled' >&2
+  return 1
+}
 launch() {
-  local stage="$1" passed=0
+  local stage="$1" passed=0 component
+  component=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$PKG" | tail -n 1 | tr -d '\r')
+  case "$component" in "$PKG/"*) ;; *) echo "No launcher activity: $component" >&2; return 1;; esac
   adb logcat -c
-  adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > "$OUT/$stage-launch.txt"
+  # Opened once: an app that does not start, or that falls, still fails.
+  adb shell am start -W -n "$component" | tee "$OUT/$stage-launch.txt"
+  grep -E '^Status: ok' "$OUT/$stage-launch.txt"
   for i in $(seq 1 90); do
     adb logcat -d -v brief > "$OUT/$stage-logcat.txt"
     if grep -Fq 'UPDATE_ANDROID_QA_FAIL' "$OUT/$stage-logcat.txt"; then
@@ -70,7 +96,16 @@ launch() {
     fi
     sleep 2
   done
-  test "$passed" -eq 1
+  if test "$passed" -ne 1; then
+    # Still a failure: this only leaves the reason in the log of the job.
+    {
+      echo "No answer from $stage after 180 s"
+      echo "process: $(adb shell pidof "$PKG" || true)"
+      adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true
+      grep -Ei "godot|AndroidRuntime|FATAL|ANR in|lowmemorykiller|$PKG" "$OUT/$stage-logcat.txt" | tail -n 60 || true
+    } >&2
+    return 1
+  fi
   if grep -Ei 'FATAL EXCEPTION|SCRIPT ERROR:|Parse Error:|Assertion failed|UPDATE_ANDROID_QA_CHECK:' "$OUT/$stage-logcat.txt"; then
     return 1
   fi
@@ -81,6 +116,7 @@ launch() {
 adb install --no-incremental --no-streaming build/TARVOKA-update-qa-v1.apk | tee "$OUT/install-v1.txt"
 grep -Fxq Success "$OUT/install-v1.txt"
 version seed 1
+home_is_ready
 launch seed
 snapshot seed
 reject_install wrong-signer build/TARVOKA-update-qa-wrong-key.apk INSTALL_FAILED_UPDATE_INCOMPATIBLE 1 seed

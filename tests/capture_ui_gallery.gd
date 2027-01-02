@@ -449,7 +449,7 @@ func _run_gallery() -> void:
         push_error("Operational command tiles are not present in compact landscape.")
         _failed = true
 
-    main.command_menu.open_for(main.board,"Ejercito")
+    main.command_menu.open_for(main.board,"Ejército")
     if not await _capture_landscape("15-ejercito-1280x720",Vector2i(1280,720),"Ejército · catálogo propio y ficha"):
         _failed = true
     if not await _capture_landscape("16-ejercito-960x540",Vector2i(960,540),"Ejército · visor horizontal compacto"):
@@ -465,7 +465,7 @@ func _run_gallery() -> void:
     var prior_state: Dictionary = main.board.state.duplicate(true)
     main.board.new_game(0,false,false,false,true,true,true)
     main.board.selected_factory_pos = Vector2i(0,3)
-    main.command_menu.open_for(main.board,"Produccion")
+    main.command_menu.open_for(main.board,"Producción")
     if not await _capture_landscape("17-produccion-1280x720",Vector2i(1280,720),"Producción · precios y comparador reales"):
         _failed = true
     if not await _capture_landscape("18-produccion-960x540",Vector2i(960,540),"Producción · lista de compra horizontal"):
@@ -493,11 +493,11 @@ func _run_gallery() -> void:
         _failed = true
     main._show_home_menu()
     main._open_saved_matches_from_home()
-    if not await _capture_landscape("11-guardados-1280x720",Vector2i(1280,720),"Partidas guardadas · dos ranuras reales"):
+    if not await _capture_landscape("11-guardados-1280x720",Vector2i(1280,720),"Partidas guardadas · automática y cinco ranuras"):
         _failed = true
     if not await _capture_landscape("19-guardados-960x540",Vector2i(960,540),"Partidas guardadas · horizontal compacto"):
         _failed = true
-    if main.saved_matches_menu.slot_cards.vertical:
+    if main.saved_matches_menu.slot_cards.columns < 2:
         push_error("Save slots are stacked on landscape.")
         _failed = true
     main._back_from_saved_matches()

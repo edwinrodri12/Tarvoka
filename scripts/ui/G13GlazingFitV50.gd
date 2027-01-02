@@ -153,7 +153,7 @@ static func apply(root:Node3D) -> bool:
             if finish.get_faces().size()!=SIDE_TRIANGLES*3:
                 return false
         var original:=pane.material_override as StandardMaterial3D
-        var coat:=original.duplicate(true) as StandardMaterial3D
+        var coat:=original.duplicate() as StandardMaterial3D
         coat.cull_mode=BaseMaterial3D.CULL_DISABLED
         # Keep the V47 optics PBR, do not force blue or alter faction paint.
         old_meshes[label]=pane.mesh

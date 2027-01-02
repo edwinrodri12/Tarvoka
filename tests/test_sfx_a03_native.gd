@@ -255,7 +255,7 @@ func tactical_test()->void:
     check(board.claim_native_sfx(view,"a","attack","loitering")==null,"no fictitious weapon launch")
     board._flush_sfx_receipts()
     ctrl.advance(.9)
-    audio._process(1.0)
+    audio.advance(1.0)
     check(cues.count("explosion_light")==1 and cues.count("drone_rotor")==0,"one public target explosion, no duplicate source report")
     ctrl.advance(2.0)
     view.close_view()
@@ -306,7 +306,7 @@ func tactical_test()->void:
     if carried.size()==1:
         check(next_ctrl.resume_wreck(carried[0]),"same casualty resumed")
     next_ctrl.advance(2.0)
-    audio._process(1.0)
+    audio.advance(1.0)
     check(cues.count("explosion_light")==1 and cues.count("impact_airframe")==1 and cues.count("fire_loop")==0,"no repeated casualty or fictional fire")
     board.release_sfx_3d_owner(owner)
     reset()

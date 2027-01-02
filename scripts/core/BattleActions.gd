@@ -6,10 +6,11 @@ const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 const Doctrine = preload("res://scripts/core/CombatDoctrine.gd")
+const Electronic = preload("res://scripts/core/ElectronicWarfare.gd")
 const Terrain = preload("res://scripts/core/TerrainTactics.gd")
 
 # These guided munitions ARE the projectile, not reusable weapon platforms.
-const ONE_WAY_ROLES := ["fpv", "loitering", "usv"]
+static var ONE_WAY_ROLES := ["fpv", "loitering", "usv"]
 
 # One deterministic defense shot per assault, never a counter-counterattack.
 # A damaged defender reacts only if alive, armed, able to reach the attacker
@@ -49,7 +50,7 @@ static func preview_exchange(attacker: Dictionary, defender: Dictionary, allow_c
     var empty := {"valid":false,"damage":0,"defender_hp":maxi(0,int(defender.get("hp",0))),"counter_damage":0,"attacker_hp":maxi(0,int(attacker.get("hp",0))),"counter_spent":false}
     if int(attacker.get("hp",0)) <= 0 or int(defender.get("hp",0)) <= 0:
         return empty
-    if not Logistics.can_fire(attacker) or not Turns.in_attack_range(attacker,defender):
+    if not Logistics.can_fire(attacker) or not Turns.in_attack_range(attacker,defender) or Electronic.jammed(attacker,units):
         return empty
     var forward: Dictionary = _strike(attacker,defender,terrain,economy,units,camps)
     if not bool(forward.get("valid",false)):
@@ -62,7 +63,7 @@ static func preview_exchange(attacker: Dictionary, defender: Dictionary, allow_c
     var can_answer: bool = allow_counter and response_percent > 0 and remaining > 0 and not bool(defender.get("reacted",false))
     can_answer = can_answer and str(attacker.get("role","")) not in ONE_WAY_ROLES
     can_answer = can_answer and defender_role not in ONE_WAY_ROLES
-    can_answer = can_answer and int(defender.get("attack",0)) > 0 and Logistics.can_fire(defender)
+    can_answer = can_answer and int(defender.get("attack",0)) > 0 and Logistics.can_fire(defender) and not Electronic.jammed(defender,units)
     if can_answer:
         var surviving: Dictionary = defender.duplicate()
         surviving["hp"] = remaining

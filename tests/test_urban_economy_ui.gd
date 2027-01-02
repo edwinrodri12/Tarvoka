@@ -36,7 +36,7 @@ func _run() -> void:
     roster_picker.select(0)
     view._new_game()
     assert(board.state == previous)
-    assert(board.message.contains("formacion experimental"))
+    assert(board.message.contains("ejército básico"))
     view._confirm_new_game()
     assert(board.state == previous)
 
@@ -44,7 +44,7 @@ func _run() -> void:
     view.balance_picker.select(1)
     view._new_game()
     assert(board.state == previous)
-    assert(dialog.dialog_text.contains("ciudades/talleres"))
+    assert(dialog.dialog_text.contains("ciudades e instalaciones"))
     view._confirm_new_game()
     assert(board.state.has("economy"))
     assert(board.specialized_roster)
@@ -52,7 +52,7 @@ func _run() -> void:
     assert(board.state["units"].size() == 10)
     view._process(0.0)
     assert(buy.visible and status.visible and factory.visible)
-    assert(status.text.contains("300 creditos"))
+    assert(status.text.contains("300 créditos"))
     assert(status.text.contains("1 ciudades (+100/turno)"))
     assert(buy.disabled)
     assert(Codec.decode(Codec.encode(board.state)) == board.state)
@@ -66,12 +66,12 @@ func _run() -> void:
     assert(board.selected_id == "")
     view._process(0.0)
     assert(not buy.disabled)
-    assert(factory.text.contains("Taller"))
+    assert(factory.text.contains("Cuartel"))
     assert(board.state["economy"]["credits"][0] == 300)
     assert(board.state["units"].size() == 10)
 
     # The first unit picker entry is the guard; it costs 200.
-    assert(unit_picker.get_item_text(0).contains("200 creditos"))
+    assert(unit_picker.get_item_text(0).contains("200 créditos"))
     unit_picker.select(0)
     var baseline: Dictionary = board.state.duplicate(true)
     view._process(0.0)
@@ -158,7 +158,7 @@ func _run() -> void:
     assert(not board.buy_selected("line")) # no active factory selection
     view._process(0.0)
     assert(buy.disabled)
-    assert(status.text.contains("100 creditos"))
+    assert(status.text.contains("100 créditos"))
     assert(Codec.decode(Codec.encode(board.state)) == board.state)
 
     # The UI must restore the mode and treasury without charging twice,
@@ -175,7 +175,7 @@ func _run() -> void:
     assert(board.state["units"].size() == 11)
     view._process(0.0)
     assert(status.visible)
-    assert(status.text.contains("100 creditos"))
+    assert(status.text.contains("100 créditos"))
 
     # After the next two faction changes the existing city pays +100
     # exactly once. Purchased troops become available only on our turn.

@@ -25,7 +25,7 @@ func _initialize() -> void:
             assert(fight.valid and fight.damage>0)
             _detached(moved.state,fight)
             var factory:=Vector2i(0 if side==0 else 9,3)
-            var bought:Dictionary=Session.purchase(baseline,factory,"scout")
+            var bought:Dictionary=Session.purchase(baseline,factory,"line")
             assert(bought.valid)
             _detached(baseline,bought)
             assert(units[0].pos==pos and baseline.units[0].pos==pos)

@@ -1,4 +1,8 @@
 extends SceneTree
+
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
 const Prologue=preload("res://scripts/ui/CampaignPrologue.gd")
 const Style=preload("res://scripts/ui/VisualStyle.gd")
 var failures: int=0
@@ -7,6 +11,7 @@ var pause_events: Array[bool]=[]
 var replays: int=0
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     call_deferred("_run")
 
 func check(value: bool,label: String) -> void:
@@ -49,7 +54,21 @@ func _run() -> void:
             check(not panel._copy.text.is_empty() and panel._copy.autowrap_mode!=TextServer.AUTOWRAP_OFF,"readable text")
             check(panel._scroll.size.y>0.0 and panel._scroll.size.x>0.0,"scroll viewport")
             check(panel._scroll.get_global_rect().grow(1.0).encloses(panel._copy.get_global_rect()),"entire narrative visible without scrolling "+str(dimensions)+" page "+str(i))
+    # Behind the words, two views of the game for each page; a halted screen
+    # cuts from one to another instead of staying in the middle.
+    for i in range(Prologue.PAGES.size()*Prologue.VIEWS_PER_PAGE):
+        var view:=load(Prologue.Reel.path(i)) as Texture2D
+        check(view!=null and view.get_width()>=1280,"view "+str(i))
+    panel.elapsed=0.0
+    panel._show_page(0,false)
+    panel._process(Prologue.SECONDS_PER_PAGE*0.5+0.2)
+    check(panel._reel._now==1 and panel._reel._fade<1.0 and panel._reel._pictures.size()==2,"one view melts into the next")
+    panel.toggle_playback()
+    panel.next_page()
+    check(panel._reel._now==2 and panel._reel._fade==1.0,"a cut while halted")
+    pause_events.clear()
     panel.close()
+    check(panel._reel._pictures.is_empty(),"no picture kept once closed")
     check(closed_count==1,"close emits once")
     panel.close()
     check(closed_count==1,"duplicate close silent")

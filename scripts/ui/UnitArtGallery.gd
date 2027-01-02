@@ -49,7 +49,7 @@ func _ready() -> void:
     entries.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     entries.add_theme_constant_override("separation",6)
     scroller.add_child(entries)
-    for role in Roles.ORDER + Arsenal.ORDER:
+    for role in Roles.catalog():
         var row := HBoxContainer.new()
         row.custom_minimum_size.y = 74
         entries.add_child(row)

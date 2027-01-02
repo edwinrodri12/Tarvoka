@@ -38,7 +38,7 @@ func _run() -> void:
     assert(screen.order_preview_label.text.contains("respuesta posible hasta -3"))
     assert(board.confirm_pending_order())
     assert(board.state["units"][0]["hp"] == 11 and board.state["units"][1]["hp"] == 8)
-    assert(board.message.contains("Enemigo -6 HP") and board.message.contains("Respuesta: -3 HP"))
+    assert(board.message.contains("Enemigo -6 PV") and board.message.contains("Respuesta: -3 PV"))
     assert(board.combat_effects.back()["counter_damage"] == 3)
     assert(board.pending_order.is_empty())
     assert(Codec.decode(Codec.encode(board.state)) == board.state)
@@ -52,7 +52,7 @@ func _run() -> void:
     board._tap(_cell(board,Vector2i(2,2)))
     assert(board.confirm_pending_order())
     assert(board.state["units"][0]["hp"] == 14)
-    assert(board.message.contains("Respuesta: -0 HP"))
+    assert(board.message.contains("Respuesta: -0 PV"))
 
     screen.queue_free()
     print("PASS counterfire Android UI: 6 outgoing vs 3 incoming preview, exact execution, ammo secrecy, effects and saved state")

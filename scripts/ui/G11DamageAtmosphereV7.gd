@@ -4,6 +4,7 @@ class_name TarvokaG11DamageAtmosphereV7
 # Hero V7: real volumetric-looking tapered meshes, rather than solid spheres
 # masquerading as fire and smoke. Fixes damage-layer occlusion from V6.
 # Visual-only and fully reversible, no HP or unit rules changed.
+const FinishV2 = preload("res://scripts/ui/G11FinishV2.gd")
 const FLAG := "tarvoka_g11_atmosphere_v7"
 const ROOT := "G11_CascoRaiz"
 const TURRET := "G11_GiroPlataforma"
@@ -193,14 +194,14 @@ static func set_stage(model: Node3D, damage: int) -> bool:
 static func animate(model: Node3D, kind: String, progress: float) -> bool:
     if model == null or not bool(model.get_meta(FLAG,false)):
         return false
-    var root := model.find_child(ROOT,true,false) as Node3D
+    var root := FinishV2.part(model,ROOT) as Node3D
     if root == null:
         return false
     var t: float = clampf(progress,0.0,1.0)
     var time: float = t*TAU*2.0
     var count: int = 0
     for layer_name in [MEDIUM,CRITICAL,WRECK]:
-        var layer := root.find_child(layer_name,true,false) as Node3D
+        var layer := FinishV2.part(root,layer_name) as Node3D
         if layer == null:
             return false
         for entry in layer.get_children():

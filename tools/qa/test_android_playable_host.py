@@ -22,6 +22,8 @@ case "$*" in
   'shell getprop ro.build.version.sdk') echo 33 ;;
   'shell pm list packages '*) if [[ "$QA_MODE" == preinstalled ]]; then echo "package:$pkg"; fi ;;
   'install '*) echo Success ;;
+  'shell cmd locale set-app-locales '*' --locales es-ES') ;;
+  'shell cmd locale get-app-locales '*) echo 'Locales for the game for user 0 are [es-ES]' ;;
   'shell cmd package resolve-activity '*)
     if [[ "$QA_MODE" == wrong_launcher ]]; then echo wrong.package/GodotApp; else echo "$pkg/GodotApp"; fi ;;
   'shell settings put secure immersive_mode_confirmations confirmed') ;;

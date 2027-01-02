@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
+
 static func definition() -> Dictionary:
     return {
         "title":"La marcha del regreso","faction":5,"counterpart":"RETIRADA · COLUMNA MECANIZADA",
@@ -43,7 +45,7 @@ static func second(_op: Object, state: Dictionary) -> bool:
     return Transport.embark(state["field"],state["cargo"],"V","B",2)
 
 static func home(_op: Object, state: Dictionary) -> bool:
-    return Transport.unload(state["field"],state["cargo"],"V",Vector2i(1,4))
+    return Transport.unload(state["field"],state["cargo"],"V",Maps.at(state,Vector2i(1,4)))
 
 static func camp(_op: Object, state: Dictionary) -> bool:
-    return Transport.unload(state["field"],state["cargo"],"V",Vector2i(2,5))
+    return Transport.unload(state["field"],state["cargo"],"V",Maps.at(state,Vector2i(2,5)))

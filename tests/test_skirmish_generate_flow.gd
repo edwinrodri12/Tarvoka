@@ -29,7 +29,7 @@ func _run() -> void:
     var original: Dictionary = app.board.state.duplicate(true)
     var old_save := FileAccess.get_file_as_bytes(Slots.AUTO_PATH)
     app.home_menu.primary_buttons["Escaramuza"].pressed.emit()
-    setup.apply_preset(1)
+    setup.apply_defaults()
     for dims in [Vector2i(960,540),Vector2i(1280,720)]:
         root.content_scale_size = dims
         root.size = dims
@@ -45,10 +45,10 @@ func _run() -> void:
         for i in range(3):
             _tap(setup.generate_button)
             await process_frame
-            assert(setup.scenario_picker.selected==Scenarios.RANDOM_SCENARIO_ID)
+            assert(setup.scenario_picker.selected==Scenarios.WORLD_SCENARIO_ID)
             assert(setup.map_preview.preview_map!=previous and setup.seed_picker.editable)
             previous = setup.map_preview.preview_map
-            assert(previous==Scenarios.seeded_terrain(int(setup.seed_picker.value),setup.map_preview.grid_size))
+            assert(previous==Scenarios.selected_terrain(Scenarios.WORLD_SCENARIO_ID,setup.map_preview.grid_size,int(setup.seed_picker.value),setup.map_preview.visual_biome))
         setup.catalog_picker.select(16)
         setup.catalog_picker.item_selected.emit(16)
         await process_frame

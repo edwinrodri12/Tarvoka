@@ -99,9 +99,13 @@ static func can_spend_on_recruitment(state: Dictionary, side: int, role: String,
     var credits: int = int(state["economy"]["credits"][side])
     if credits < price:
         return false
+    # Conquest on big maps pays 14 to 26 cities: with the fixed cadence the AI
+    # hoarded thousands of credits behind a handful of units. There the
+    # cadence follows its own bank; every other mode keeps its rhythm.
+    var towns: bool = Economy.is_district_economy(state["economy"]) and state["economy"][Economy.PROFILE_FIELD] == Economy.TOWNS_PROFILE
     if bool(state["economy"].get("modern", false)):
         var count: int = produced_this_phase(state, side)
-        if count >= recruitment_limit(strategy) and not (role == "logistics" and bool(strategy.get("need_truck", false))):
+        if count >= recruitment_limit(strategy) + (int(credits / 600) if towns else 0) and not (role == "logistics" and bool(strategy.get("need_truck", false))):
             return false
     # Purchasing the first supply truck during an emergency is a deliberate
     # investment instead of permanently hoarding money for an unreachable base.
@@ -115,7 +119,7 @@ static func can_spend_on_recruitment(state: Dictionary, side: int, role: String,
     var ready: int = int(strategy.get("ready_combat", 0))
     var enemies: int = int(strategy.get("visible_enemies", 0))
     if ready >= 4 and ready >= enemies:
-        var buffer: int = maxi(price, 2 * int(strategy.get("income", 0)))
+        var buffer: int = int(int(strategy.get("income", 0)) / 2) if towns else maxi(price, 2 * int(strategy.get("income", 0)))
         return credits - price >= reserve + buffer
     return true
 

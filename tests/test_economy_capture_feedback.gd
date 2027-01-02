@@ -67,9 +67,9 @@ func _run() -> void:
     assert(board.state["economy"]["credits"][0] == 100)
     board.finish_turn() # second phase: captured
     assert(board.state["economy"]["sites"][2]["owner"] == 0)
-    assert(board.last_economy_report.contains("1 ciudades, 0 talleres"))
+    assert(board.last_economy_report.contains("capturado 1 ciudad."))
     main._process(0.0)
-    assert(event.visible and event.text.contains("1 ciudades"))
+    assert(event.visible and event.text.contains("1 ciudad."))
     assert(board.state["economy"]["credits"][0] == 100)
     board.finish_turn()
     assert(board.state["economy"]["credits"][0] == 300)
@@ -85,7 +85,7 @@ func _run() -> void:
     board.finish_turn()
     board.finish_turn()
     assert(board.state["economy"]["sites"][5]["owner"] == 0)
-    assert(board.last_economy_report.contains("0 ciudades, 1 talleres"))
+    assert(board.last_economy_report.contains("capturado 1 instalación."))
     assert(board.state["units"].size() == 2)
 
     # Classic new matches and save restoration leave no ghost capture

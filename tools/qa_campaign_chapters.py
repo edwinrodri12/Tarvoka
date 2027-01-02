@@ -54,7 +54,7 @@ def chapter_rows(source):
 
 def gd_array(source, name):
     """Read a literal array only. Fail closed on expressions or changed schema."""
-    match = re.search(r"(?m)^const\s+" + re.escape(name) + r"\s*(?::=|=)\s*(\[[\s\S]*?\])", source)
+    match = re.search(r"(?m)^(?:const|static\s+var)\s+" + re.escape(name) + r"\s*(?::=|=)\s*(\[[\s\S]*?\])", source)
     if not match:
         raise ValueError("Missing literal array " + name)
     # GDScript permits trailing commas; JSON does not.

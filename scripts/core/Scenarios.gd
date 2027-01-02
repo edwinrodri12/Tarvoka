@@ -4,16 +4,22 @@ class_name TarvokaScenarios
 const Rules = preload("res://scripts/core/Rules.gd")
 const RANDOM_SCENARIO_ID := 4
 const GEOGRAPHIC_SCENARIO_ID := 5
+const WORLD_SCENARIO_ID := 6
+const World = preload("res://scripts/core/RandomWorld.gd")
 const GEOGRAPHY_FIELD := "map_geography_version"
 const GEOGRAPHY_VERSION := 1
-const GEOGRAPHY_BIOMES := ["temperate","winter","canyon","coastal","desert","tropical","wetland","urban","archipelago"]
+# Saved in the same field: RandomWorld.gd, since the third with narrow roads and
+# since the fourth without pieces of road that lead nowhere.
+const FIRST_WORLD_VERSION := 2
+const WORLD_VERSION := 4
+static var GEOGRAPHY_BIOMES := ["temperate","winter","canyon","coastal","desert","tropical","wetland","urban","archipelago"]
 const MIN_SEED := 1
 const MAX_SEED := 999999
-const LABELS := [
+static var LABELS := [
     "Campo abierto",
     "Bosque de las Dos Rutas",
     "Puentes de la Cuenca",
-    "Costa de las Dos Bahias"
+    "Costa de las Dos Bahías"
 ]
 
 # All starting armies remain on passable ground in each scenario. These are
@@ -224,6 +230,56 @@ static func _large_anchor_cells(grid_size: Vector2i) -> Array:
         anchors.append(Vector2i(scale_x(pair.x,grid_size),scale_y(pair.y,grid_size)))
     return anchors
 
+# A drawn map may leave a post of the standard deployment in the water, and then
+# the match had no buildings or no relays at all. The post goes to the nearest
+# ground of its own half that no other one uses. Here are only those that move:
+# the usual cell of each with its new one. Where the right half is the left one
+# upside down, its neutral city stands upside down too. With "busy", the cells of
+# a match that brings its own buildings and armies, only the relays are placed,
+# never on top of them.
+static func moved_posts(terrain: Array, busy: Array = []) -> Dictionary:
+    var dims: Vector2i = Rules.map_size(terrain)
+    var upside: bool = terrain.any(func(row): return range(int(dims.x/2)).any(func(x): return row[x] != row[dims.x-1-x]))
+    var taken: Dictionary = {}
+    var usual_cells: Array = _large_anchor_cells(dims)
+    # The last four are the relays.
+    for cell: Vector2i in (usual_cells if busy.is_empty() else usual_cells.slice(-4)+busy):
+        taken[cell] = true
+        if upside:
+            taken[Vector2i(cell.x,dims.y-1-cell.y)] = true
+    var moved: Dictionary = {}
+    for right in [false,true]:
+        var turn: bool = upside and right
+        # Its own city, the neutral one and the two relays.
+        for post in ([Vector2i(2,1),Vector2i(3,4)] if busy.is_empty() else [])+[Vector2i(4,5 if turn else 2),Vector2i(4,2 if turn else 5)]:
+            var usual := Vector2i(scale_x(post.x,dims),scale_y(post.y,dims))
+            if right:
+                usual.x = dims.x-1-usual.x
+            var wish: Vector2i = Vector2i(usual.x,dims.y-1-usual.y) if turn and post.x == 3 else usual
+            var ground: Vector2i = wish
+            if str(terrain[wish.y][wish.x]) == "water" or wish in busy:
+                ground = _nearest_ground(terrain,wish,taken,turn)
+            if ground.x >= 0 and ground != usual:
+                moved[usual] = ground
+                taken[ground] = true
+    return moved
+
+# Both halves look in the same order as seen from their own edge.
+static func _nearest_ground(terrain: Array, wish: Vector2i, taken: Dictionary, turn: bool) -> Vector2i:
+    var dims: Vector2i = Rules.map_size(terrain)
+    var half: int = int(dims.x/2)
+    var best := Vector2i(-1,-1)
+    var least := 1 << 30
+    for y in range(dims.y):
+        for x in (range(half) if wish.x < half else range(half,dims.x)):
+            if taken.has(Vector2i(x,y)) or str(terrain[y][x]) not in ["plain","road","forest"]:
+                continue
+            var score: int = (absi(x-wish.x)+absi(y-wish.y))*4096+(dims.y-1-y if turn else y)*64+mini(x,dims.x-1-x)
+            if score < least:
+                least = score
+                best = Vector2i(x,y)
+    return best
+
 static func _protect_large_anchors(map: Array, grid_size: Vector2i, scenario_id: int) -> void:
     for cell in _large_anchor_cells(grid_size):
         if cell.y == 0 or cell.y == grid_size.y-1:
@@ -258,17 +314,19 @@ static func _large_seeded_terrain(seed: int, grid_size: Vector2i) -> Array:
 # V36–V38: explicitly opt-in geography, versioned independently of legacy
 # seeded terrain. This generator is integer-only and mirrors both factions.
 static func uses_seed(scenario_id: int) -> bool:
-    return scenario_id in [RANDOM_SCENARIO_ID,GEOGRAPHIC_SCENARIO_ID]
+    return scenario_id in [RANDOM_SCENARIO_ID,GEOGRAPHIC_SCENARIO_ID,WORLD_SCENARIO_ID]
 
 static func scenario_for_state(state: Dictionary) -> int:
     if state.has(GEOGRAPHY_FIELD):
-        return GEOGRAPHIC_SCENARIO_ID
+        return GEOGRAPHIC_SCENARIO_ID if state[GEOGRAPHY_FIELD] == GEOGRAPHY_VERSION else WORLD_SCENARIO_ID
     return RANDOM_SCENARIO_ID if state.has("map_seed") else identify(state["terrain"])
 
 static func selected_terrain(scenario_id: int,grid_size: Vector2i,
         seed: int,biome: String) -> Array:
     if scenario_id==GEOGRAPHIC_SCENARIO_ID:
         return geographic_terrain(seed,grid_size,biome)
+    if scenario_id==WORLD_SCENARIO_ID:
+        return geographic_terrain(seed,grid_size,biome,WORLD_VERSION)
     if scenario_id==RANDOM_SCENARIO_ID:
         return seeded_terrain(seed,grid_size)
     return terrain(scenario_id,grid_size)
@@ -351,8 +409,10 @@ static func _geo_reachable_land(map: Array,start: Vector2i) -> Dictionary:
 
 static func geographic_terrain(seed: int,dims: Vector2i,
         biome: String,version: int = GEOGRAPHY_VERSION) -> Array:
-    if version!=GEOGRAPHY_VERSION or not valid_seed(seed) or not Rules.supported_size(dims) or biome not in GEOGRAPHY_BIOMES:
+    if version < GEOGRAPHY_VERSION or version > WORLD_VERSION or not valid_seed(seed) or not Rules.supported_size(dims) or biome not in GEOGRAPHY_BIOMES:
         return []
+    if version != GEOGRAPHY_VERSION:
+        return World.build(seed,dims,biome,_large_anchor_cells(dims),version)
     var map: Array = terrain(0,dims)
     for y in range(dims.y):
         for x in range(dims.x/2):
@@ -389,6 +449,8 @@ static func geographic_terrain(seed: int,dims: Vector2i,
 static func label(scenario_id: int) -> String:
     if scenario_id==GEOGRAPHIC_SCENARIO_ID:
         return "Geografía del bioma"
+    if scenario_id==WORLD_SCENARIO_ID:
+        return "Todo al azar"
     if scenario_id == RANDOM_SCENARIO_ID:
         return "Escaramuza aleatoria"
     if scenario_id < 0 or scenario_id >= LABELS.size():

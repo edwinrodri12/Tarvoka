@@ -268,7 +268,7 @@ func _run() -> void:
     gallery._select_pose(2) # Attack.
     gallery._select_faction(2) # Green faction.
     var entry_list: VBoxContainer = gallery.get("entries")
-    assert(entry_list.get_child_count() == 32)
+    assert(entry_list.get_child_count() == 33) # the units on sale; retired ones are not shown
     var preview = (entry_list.get_child(0) as HBoxContainer).get_child(0)
     assert(preview.get("heading") == Vector2.RIGHT)
     assert(preview.get("pose") == "attack")

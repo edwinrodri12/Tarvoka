@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
@@ -8,6 +9,7 @@ const Turns = preload("res://scripts/core/Turns.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
 
 const CHAPTER := "C28"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const LIMIT := 9
 const GRID := Vector2i(2,2)
 const RELAY := Vector2i(7,5)
@@ -18,8 +20,8 @@ const ALLIES := [EW,"G","R"]
 const EVENTS := {
     "grid":"MANDO NORTE: Retengan la subestación. El mando oriental retira el acceso al repetidor.",
     "relay":"MANDO ESTE: Mantengan el enlace y saquen su registro. El mando norte ya está cerrando la subestación.",
-    "shield":"G15: Protección activa hasta que termine la respuesta enemiga.",
-    "jam":"G15: Canal de puntería interferido durante esta ronda.",
+    "shield":"INTERFERENCIA: Protección activa hasta que termine la respuesta enemiga.",
+    "jam":"INTERFERENCIA: Canal de puntería interferido durante esta ronda.",
     "recovered":"EXPLORACIÓN: El registro confirma que las dos órdenes se emitieron a la misma hora.",
     "grid_win":"La subestación vuelve a alimentar el valle. El repetidor oriental cae y ambas comandancias pierden su canal común.",
     "relay_win":"El registro sale por la ruta oriental. Desde el valle informan que la subestación quedó desconectada."
@@ -37,7 +39,10 @@ static func terrain() -> Array:
         ["forest","plain","forest","mountain","forest","plain","plain","forest","plain","forest"]
     ]
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var units: Array = Logistics.equip_army([
         Roles.make_unit(EW,0,Vector2i(4,4),"ew"),
         Roles.make_unit("G",0,Vector2i(2,4),"line"),
@@ -78,7 +83,7 @@ static func _electronics(state: Dictionary, order: String) -> bool:
         return false
     var field: Dictionary = state["field"]
     var operator: Dictionary = Field.unit(field,EW)
-    if not Turns.can_act(operator,0) or Field.distance(operator["pos"],GRID if protection else JAMMER) > 2:
+    if not Turns.can_act(operator,0) or Field.distance(operator["pos"],Maps.at(state,GRID) if protection else Maps.at(state,JAMMER)) > 2:
         return false
     field["units"] = Turns.mark_acted(field["units"],EW,0)["units"]
     state["charge"] -= 1
@@ -93,7 +98,7 @@ static func _recover(state: Dictionary) -> bool:
     var field: Dictionary = state["field"]
     if state["decision"] != "relay" or state["recovered"] or state["electronic"] != "jam":
         return false
-    if not _holds(field,["R"],RELAY) or not Turns.can_act(Field.unit(field,"R"),0):
+    if not _holds(field,["R"],Maps.at(state,RELAY)) or not Turns.can_act(Field.unit(field,"R"),0):
         return false
     field["units"] = Turns.mark_acted(field["units"],"R",0)["units"]
     state["recovered"] = true
@@ -108,11 +113,11 @@ static func _round(state: Dictionary) -> void:
     var field: Dictionary = state["field"]
     field["units"] = Turns.begin_turn(field["units"],1)
     if state["decision"] == "grid":
-        Field.approach(field,"N",1,GRID)
-        for id in ["G","R",EW]:
+        Field.approach(field,"N",1,Maps.at(state,GRID))
+        for id in Field.targets(field,"N",["G","R",EW]):
             if Field.fire(field,"N",id,1):
                 break
-        if state["electronic"] == "shield" and _holds(field,["G","R"],GRID):
+        if state["electronic"] == "shield" and _holds(field,["G","R"],Maps.at(state,GRID)):
             state["stable"] += 1
             if state["stable"] == 3:
                 _win(state)
@@ -124,8 +129,8 @@ static func _round(state: Dictionary) -> void:
                 state["failure"] = "grid"
                 return
     elif state["electronic"] != "jam":
-        Field.approach(field,"S",1,EXIT if state["recovered"] else RELAY)
-        for id in ["R",EW,"G"]:
+        Field.approach(field,"S",1,Maps.at(state,EXIT) if state["recovered"] else Maps.at(state,RELAY))
+        for id in Field.targets(field,"S",["R",EW,"G"]):
             if Field.fire(field,"S",id,1):
                 break
     if state["decision"] == "relay" and Field.unit(field,"R")["hp"] <= 0:
@@ -134,7 +139,7 @@ static func _round(state: Dictionary) -> void:
         return
     state["electronic"] = ""
     field["units"] = Turns.begin_turn(field["units"],0)
-    if state["turn"] == LIMIT:
+    if state["turn"] == Level.limit(state,LIMIT,CHAPTER):
         state["status"] = "lost"
         state["failure"] = "deadline"
     else:
@@ -160,7 +165,7 @@ static func act(state: Dictionary, order: String) -> Dictionary:
         if not _recover(next):
             return denied
     elif order == "extract":
-        if not state["recovered"] or not _holds(state["field"],["R"],EXIT):
+        if not state["recovered"] or not _holds(state["field"],["R"],Maps.at(state,EXIT)):
             return denied
         _win(next)
     elif parts.size() == 4 and parts[0] == "move" and parts[1] in ALLIES:
@@ -180,7 +185,7 @@ static func progress_text(state: Dictionary) -> String:
         mission = "Estabilidad %d/3 · Integridad %d/3" % [state["stable"],state["integrity"]]
     elif state["decision"] == "relay":
         mission = "Registro recuperado" if state["recovered"] else "Registro por recuperar"
-    return "Ronda %d/%d · G15 %d cargas\n%s" % [state["turn"],LIMIT,state["charge"],mission]
+    return "Ronda %d/%d · Interferencia: %d cargas\n%s" % [state["turn"],Level.limit(state,LIMIT,CHAPTER),state["charge"],mission]
 
 static func completed(state: Dictionary) -> bool:
     return state.get("status") == "won" and not encode(state).is_empty()

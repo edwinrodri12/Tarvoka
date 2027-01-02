@@ -76,7 +76,7 @@ static func preview_with_routes(state: Dictionary, selected_id: String, viewer: 
         if not enemy is Dictionary or int(enemy.get("faction",-1)) == viewer or int(enemy.get("hp",0)) <= 0:
             continue
         var enemy_pos = enemy.get("pos",null)
-        if not enemy_pos is Vector2i or (fog and not visible.has(enemy_pos)):
+        if not enemy_pos is Vector2i or (fog and not Visibility.sees(state,viewer,visible,enemy)):
             continue
         if selected_domain not in Domains.targets(enemy):
             continue

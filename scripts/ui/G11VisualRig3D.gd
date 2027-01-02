@@ -25,12 +25,10 @@ const BASE_PLATFORM := Vector3(0,1.14,0.46)
 const BASE_LAUNCHER := Vector3(0,0.39,0.08)
 
 static func has_rig(model: Node3D) -> bool:
-    return Art.has_model(model) and model.find_child(
-        "G11_RuedaPivot_-1_0",true,false) != null and model.find_child(
-        "G11_RuedaPivot_1_5",true,false) != null
+    return Art.has_model(model) and FinishV2.part(model,"G11_RuedaPivot_-1_0") != null and FinishV2.part(model,"G11_RuedaPivot_1_5") != null
 
 static func _node(model: Node3D, name: String) -> Node3D:
-    return model.find_child(name,true,false) as Node3D
+    return FinishV2.part(model,name) as Node3D
 
 static func _reset(model: Node3D) -> void:
     model.position = model.get_meta(REST) as Vector3

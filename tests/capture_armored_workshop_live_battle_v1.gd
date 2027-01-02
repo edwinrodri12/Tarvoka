@@ -12,6 +12,7 @@ const Mobile=preload("res://scripts/ui/ArmoredWorkshopMobileLOD3D.gd")
 const OUTPUT="res://qa_artifacts/armored_workshop_real_battle"
 
 func _initialize() -> void:
+    preload("res://tests/reduced_models.gd").buildings()
     call_deferred("_run")
 
 func _run() -> void:

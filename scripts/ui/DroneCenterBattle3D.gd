@@ -13,7 +13,7 @@ const DISTANT:int=Model.DISTANT
 const CLOSE:int=Model.CLOSE
 
 static func faction_index(state:Dictionary,owner:int) -> int:
-    if owner not in [0,1]:
+    if owner not in Identity.SEATS:
         return -1
     var index:int=Identity.index_for(Identity.key_for(state,owner))
     return index if index>=0 and index<Style.FACTIONS.size() else -1

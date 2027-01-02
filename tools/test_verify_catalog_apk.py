@@ -17,7 +17,7 @@ class CatalogTests(unittest.TestCase):
             name = f"faction_{index}.png"
             path = f".godot/imported/{name}-a.ctex"
             entries[f"assets/assets/catalog/{name}.import"] = f'path="res://{path}"'
-            entries["assets/"+path] = struct.pack("<4sIIIi", b"GST2", 1, 896, 128 if index == -1 else 768, index)
+            entries["assets/"+path] = struct.pack("<4sIIIi", b"GST2", 1, 896, 128 if index == -1 else 896, index)
         return entries
 
     def inspect(self, entries):

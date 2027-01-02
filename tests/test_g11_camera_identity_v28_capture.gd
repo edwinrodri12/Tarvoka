@@ -29,6 +29,7 @@ func _shot(view: SubViewport,folder: String,name: String) -> void:
             captures+=1
 
 func _initialize() -> void:
+    preload("res://tests/reduced_models.gd").units()
     call_deferred("_run")
 
 func _run() -> void:

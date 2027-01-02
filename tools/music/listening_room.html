@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TARVOKA · Pulso táctico</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b141d;color:#ecf3f3;font:16px/1.5 system-ui,sans-serif;color-scheme:dark}
+main{max-width:920px;margin:auto;padding:24px 16px 90px}
+header{border-top:5px solid #ffd05b;padding:26px 0 18px;background:repeating-linear-gradient(115deg,transparent 0 15px,#24334244 16px 17px)}
+b,small{color:#ffd05b;font:bold .8rem monospace;letter-spacing:.12em}
+h1{margin:5px 0;line-height:1.05;font-size:clamp(2.3rem,9vw,5rem);letter-spacing:-.06em}
+p{color:#b9cddd;margin:8px 0 14px}
+nav,footer{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+nav{padding:12px 0;position:sticky;top:0;background:#0b141df7;z-index:1}
+input,button,textarea,select{padding:10px 12px;border:1px solid #476078;background:#132331;border-radius:7px;color:inherit;min-height:46px;font:inherit;min-width:0}
+input{flex:1 1 150px}
+button{cursor:pointer;font-weight:650}
+#save{background:#ffd05b;color:#161c21;border:0}
+section{padding:20px;margin:10px 0;background:#142331;border-left:4px solid #38516a;border-radius:5px}
+section:focus-within,section.live{border-color:#ffd05b;background:#1c3040}
+h2{margin:4px 0;line-height:1.2;font-size:1.35rem}
+audio{width:100%;display:block;margin:14px 0}
+a{color:#9ce9e2;padding:12px 6px;font-weight:bold}
+textarea{flex:1 1 250px;resize:vertical}
+footer select{flex:0 1 auto}
+output{color:#a1dcd7}
+[hidden]{display:none}
+</style>
+<main>
+<header><b>TARVOKA &nbsp; / &nbsp; OST 43</b><h1>Pulso táctico</h1>
+<p>Escucha cada tema en su contexto y guarda tus observaciones.</p></header>
+<nav><input type="search" id="filter" placeholder="Buscar tema o facción" aria-label="Buscar tema o facción">
+<button id="save">Exportar notas</button></nav>
+<output id="count"></output>
+<p>Las notas se conservan mientras esta página siga abierta. Expórtalas antes de cerrar. Solo se descargan en tu dispositivo.</p>
+<div id="list"></div>
+</main>
+<template id="song">
+<section><small></small><h2></h2><p></p>
+<audio controls preload="none"></audio>
+<footer><select aria-label="Valoración"><option value="">Sin valorar</option><option value="aprobado">Me gusta</option><option value="revisar">Revisar</option></select>
+<textarea rows="1" maxlength="2000" placeholder="Qué conservar o cambiar" aria-label="Notas"></textarea></footer>
+</section>
+</template>
+<script>
+const tracks = /*TRACKS*/[];
+const list = document.querySelector('#list');
+const find = document.querySelector('#filter');
+const words = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+let playing;
+const cards = tracks.map((t,i)=>{
+    const el=document.querySelector('#song').content.firstElementChild.cloneNode(true);
+    const num=String(i+1).padStart(2,'0');
+    el.querySelector('small').textContent=num+' / '+tracks.length+'   ·   '+t.version;
+    el.querySelector('h2').textContent=t.title;
+    el.querySelector('p').textContent=t.context.replaceAll('_',' ');
+    const player=el.querySelector('audio');
+    player.src=encodeURI(t.files[0]);
+    player.setAttribute('aria-label',t.title);
+    player.onplay=()=>{
+        if(playing && playing!==player) playing.pause();
+        playing=player;
+        el.classList.add('live');
+    };
+    player.onpause=()=>el.classList.remove('live');
+    for(const filename of t.files){
+        const a=document.createElement('a');
+        a.href=encodeURI(filename);
+        a.download=filename;
+        a.textContent=filename.split('.').pop().toUpperCase();
+        el.querySelector('footer').append(a);
+    }
+    list.append(el);
+    const select=el.querySelector('select'), note=el.querySelector('textarea');
+    return {el,player,text:words(t.title+' '+t.context.replaceAll('_',' ')+' '+num),
+        row:()=>({id:t.id,sha256:t.sha256,verdict:select.value,notes:note.value.trim()})};
+});
+const notes=()=>cards.map(c=>c.row()).filter(t=>t.verdict||t.notes);
+function update(){
+    const term=words(find.value.trim());
+    for(const c of cards){
+        c.el.hidden=!c.text.includes(term);
+        if(c.el.hidden && !c.player.paused)c.player.pause();
+    }
+    document.querySelector('#count').textContent=cards.filter(c=>!c.el.hidden).length+' temas visibles · '+notes().length+' con notas o valoración';
+}
+document.addEventListener('input',update);
+update();
+document.querySelector('#save').onclick=()=>{
+    const report={schema:1,scope:'manual listening',reviews:notes()};
+    const link=document.createElement('a');
+    const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
+    link.href=url;
+    link.download='TARVOKA-escucha.json';
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),5000);
+};
+</script>
+</html>

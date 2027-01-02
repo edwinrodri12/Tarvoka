@@ -52,7 +52,7 @@ static func _movement_pose(t: float,heading: Vector2i,
 
 static func _mobile_wheels(model: Node3D,t: float,
         heading: Vector2i)->bool:
-    var batch:=model.find_child(WHEEL_BATCH,true,false) as MultiMeshInstance3D
+    var batch:=FinishV2.part(model,WHEEL_BATCH) as MultiMeshInstance3D
     # LOD8 intentionally has NO wheel instances; do not create any while
     # moving or forcibly unhide the LOD10 batch when zoomed out.
     if batch==null or not batch.visible:
@@ -114,8 +114,7 @@ static func pose_hero(model: Node3D,t: float,
         return false
     var turn: float=turn_ratio(heading)
     for side in [-1,1]:
-        var track:=model.find_child(
-            "G11V2_OrugaAnimada_%d" % side,true,false) as MultiMeshInstance3D
+        var track:=FinishV2.part(model,"G11V2_OrugaAnimada_%d" % side) as MultiMeshInstance3D
         if track==null or track.multimesh==null or (
                 track.multimesh.instance_count!=46):
             return false
@@ -123,9 +122,7 @@ static func pose_hero(model: Node3D,t: float,
         FinishV2._update_side(track.multimesh,side,
             clampf(t,0.0,1.0)*HERO_LINK_TRAVEL*speed)
         for axle in range(6):
-            var pivot:=model.find_child(
-                "G11_RuedaPivot_%d_%d" % [side,axle],
-                true,false) as Node3D
+            var pivot:=FinishV2.part(model,"G11_RuedaPivot_%d_%d" % [side,axle]) as Node3D
             if pivot==null:
                 return false
             pivot.rotation_degrees.x=HERO_WHEEL_DEGREES*clampf(

@@ -1,0 +1,311 @@
+{
+  "count": 43,
+  "target_lufs": -26.0,
+  "tolerance_lufs": 0.4,
+  "max_deviation_lufs": 0.1,
+  "max_true_peak_dbtp": -10.6,
+  "scope": "Exact music stream playback gain, before user controls and SFX; not artistic or Android audio output validation",
+  "tracks": [
+    {
+      "id": "estandarte_de_acero_v3",
+      "sha256": "42b402aff36fd95215f7f018a1fd1a2d79c2b97bb0a7d2bfacfb22e21916037c",
+      "gain_db": -11.47,
+      "lufs": -26.0,
+      "true_peak_dbtp": -13.8
+    },
+    {
+      "id": "estandarte_de_acero_v3_battle",
+      "sha256": "fc0e832236618a906e01db4da75477548d9c981445ee2fd305a459b460c118b3",
+      "gain_db": -11.47,
+      "lufs": -26.0,
+      "true_peak_dbtp": -13.6
+    },
+    {
+      "id": "alianza_norte",
+      "sha256": "512f22f784eccd5c9b69c0cdd65df058f18bb6937719b8a9f405c33184bdfdb8",
+      "gain_db": -10.77,
+      "lufs": -25.9,
+      "true_peak_dbtp": -12.7
+    },
+    {
+      "id": "pacto_escarlata",
+      "sha256": "e33d08be9f1300349e988a4e554d0901f8f5da002237c4759acc66a606b41647",
+      "gain_db": -11.29,
+      "lufs": -25.9,
+      "true_peak_dbtp": -13.0
+    },
+    {
+      "id": "union_verde",
+      "sha256": "17ea2da96574e305a2500df53cbcefc298e877ad52a4f3abd102cabea71014df",
+      "gain_db": -11.83,
+      "lufs": -25.9,
+      "true_peak_dbtp": -13.9
+    },
+    {
+      "id": "confederacion_solar",
+      "sha256": "004a7c4522990979f21960229a77c3e21f36260263ed4cca1df44894c3cd0166",
+      "gain_db": -12.58,
+      "lufs": -26.0,
+      "true_peak_dbtp": -14.6
+    },
+    {
+      "id": "sindicato_violeta",
+      "sha256": "46316acc9e7693d37350c31c52f25343d95f7afadc56f32cca93d856b599dfce",
+      "gain_db": -9.31,
+      "lufs": -25.9,
+      "true_peak_dbtp": -10.8
+    },
+    {
+      "id": "legion_ambar",
+      "sha256": "47ea52360ccae96b2a372ffea426e10e69fa07dd1e987a13080dc26a421f6f14",
+      "gain_db": -11.14,
+      "lufs": -26.1,
+      "true_peak_dbtp": -13.1
+    },
+    {
+      "id": "dominio_turquesa",
+      "sha256": "da6bf6d8b091d2debcca12d2d2425de270cf5f3be7f9379970be88e33c19104e",
+      "gain_db": -9.69,
+      "lufs": -25.9,
+      "true_peak_dbtp": -11.8
+    },
+    {
+      "id": "orden_onix",
+      "sha256": "4aae48158b8a9023d5121ab7222db59be04a4cd80f9f39907224df8485ba0e45",
+      "gain_db": -9.31,
+      "lufs": -25.9,
+      "true_peak_dbtp": -11.0
+    },
+    {
+      "id": "punta_de_lanza",
+      "sha256": "68e8f34001798bb5ca420a30511436e72f21bc380e00401ee32a63541eda1c19",
+      "gain_db": -11.45,
+      "lufs": -26.0,
+      "true_peak_dbtp": -15.0
+    },
+    {
+      "id": "muralla_de_hierro",
+      "sha256": "abb1c140217adaca238270610c83e10f8719284cfc3a54b29058fb782c1af5b2",
+      "gain_db": -10.9,
+      "lufs": -26.0,
+      "true_peak_dbtp": -12.8
+    },
+    {
+      "id": "tormenta_de_acero",
+      "sha256": "a968b41fe7d8081e46239a8a2233e256b9f64cac57b2905ca2f2a5aaf49b5393",
+      "gain_db": -11.45,
+      "lufs": -26.0,
+      "true_peak_dbtp": -14.6
+    },
+    {
+      "id": "oceanos_de_guerra",
+      "sha256": "47f2a5cdc660f7aae1f9ceda57db080886463883b5b36eb16420a93be9784051",
+      "gain_db": -9.61,
+      "lufs": -26.0,
+      "true_peak_dbtp": -10.6
+    },
+    {
+      "id": "ruptura_de_limites",
+      "sha256": "579e1fcdc2b45c9f6810027b8fce24e2c1efb4c738c4facd8001424c12ca2604",
+      "gain_db": -11.45,
+      "lufs": -26.0,
+      "true_peak_dbtp": -15.0
+    },
+    {
+      "id": "abismo_hostil",
+      "sha256": "7ed991bcb886e50197d3737745fd4e95a163b3c15deed38f00b741a65553d8a2",
+      "gain_db": -9.66,
+      "lufs": -26.0,
+      "true_peak_dbtp": -12.1
+    },
+    {
+      "id": "alas_supersonicas",
+      "sha256": "57d58eda13be850429beeb21ab0515773d461c8de97310e056706082bd148e02",
+      "gain_db": -11.33,
+      "lufs": -26.0,
+      "true_peak_dbtp": -13.2
+    },
+    {
+      "id": "cielo_en_llamas",
+      "sha256": "ebbcd6093bc82c11b3cf1fbbbd215bb7a67ce95a62f2a2c1f3131f867b03942b",
+      "gain_db": -11.45,
+      "lufs": -26.0,
+      "true_peak_dbtp": -14.5
+    },
+    {
+      "id": "antes_del_primer_disparo",
+      "sha256": "cd5a8cae225ceea2a5069cb16c4f254149eaf9f743b69253e489df6b2fc1aa63",
+      "gain_db": -9.629999999999999,
+      "lufs": -26.0,
+      "true_peak_dbtp": -11.1
+    },
+    {
+      "id": "fronteras_en_llamas",
+      "sha256": "a78c00e44eb5839c457e79907dfe4c599208315121acad13bf0a36c6871bfd5b",
+      "gain_db": -11.4,
+      "lufs": -26.0,
+      "true_peak_dbtp": -13.6
+    },
+    {
+      "id": "precio_de_la_victoria",
+      "sha256": "e142291babd607f896d25e3f7fcf1f56de4251de1d9ea1d379afddc3512c89c0",
+      "gain_db": -11.46,
+      "lufs": -26.0,
+      "true_peak_dbtp": -14.3
+    },
+    {
+      "id": "expediente_nudo_siete",
+      "sha256": "7ae75854af04465d72d33e97090ba5e3506257e16ecf5001e8cd07592caa70eb",
+      "gain_db": -9.61,
+      "lufs": -26.0,
+      "true_peak_dbtp": -10.9
+    },
+    {
+      "id": "precio_de_la_paz",
+      "sha256": "445d17fbbbbecb389f5659da8a34189fe7b1d6d5e4a2e8bafbc12d0ac7e4ca16",
+      "gain_db": -11.5,
+      "lufs": -26.0,
+      "true_peak_dbtp": -14.7
+    },
+    {
+      "id": "cuenta_regresiva",
+      "sha256": "f676bc8d5575c33379b3bcb8e61d234a7a2910a1160be5886b598e91d045c395",
+      "gain_db": -9.61,
+      "lufs": -26.0,
+      "true_peak_dbtp": -10.8
+    },
+    {
+      "id": "ultima_linea",
+      "sha256": "af3a6937fe7c6fa5276a40434422251fd1080f7708868d286a7e0cc8c8cc6045",
+      "gain_db": -10.82,
+      "lufs": -26.0,
+      "true_peak_dbtp": -12.7
+    },
+    {
+      "id": "silencio_de_radar",
+      "sha256": "55983aff7746c084bcf156bd0d82b7780eb145bf415c061ac75aced8a83fff14",
+      "gain_db": -10.32,
+      "lufs": -26.0,
+      "true_peak_dbtp": -12.2
+    },
+    {
+      "id": "sala_de_estrategia",
+      "sha256": "1c787c9bcf9b6a3269b0e4a38032a153bbfafd6a33d2b5fc02f5502920f47188",
+      "gain_db": -12.99,
+      "lufs": -25.9,
+      "true_peak_dbtp": -14.9
+    },
+    {
+      "id": "mapas_de_meridian",
+      "sha256": "e0ebb39a92b981740673620ee4830b380bc00b650a2e107c8aae10b9bab7844c",
+      "gain_db": -9.99,
+      "lufs": -26.0,
+      "true_peak_dbtp": -12.1
+    },
+    {
+      "id": "la_bandera_permanece",
+      "sha256": "302c5b60f7caaa46a697389e040a59a6f5edfe6bb8d299c434db5cf7b0950027",
+      "gain_db": -11.26,
+      "lufs": -26.0,
+      "true_peak_dbtp": -13.3
+    },
+    {
+      "id": "estandarte_caido",
+      "sha256": "31793bca06fcf2042297c12d8312f0bece94da80fcc282baa7980f390f55da0a",
+      "gain_db": -11.51,
+      "lufs": -26.0,
+      "true_peak_dbtp": -14.7
+    },
+    {
+      "id": "mas_alla_de_meridian",
+      "sha256": "bef08c5a98c66fc9a9dcaa1b8f41d0b870bfd7f6a621cae05258e8e3a84c0d7b",
+      "gain_db": -10.81,
+      "lufs": -26.0,
+      "true_peak_dbtp": -13.0
+    },
+    {
+      "id": "introduccion",
+      "sha256": "2341213423d4bad9249e7332295b49d539f437db76f673466f9e432b9d169b19",
+      "gain_db": -9.64,
+      "lufs": -26.0,
+      "true_peak_dbtp": -11.4
+    },
+    {
+      "id": "jefe_final",
+      "sha256": "aa2d6a9d8c8c3a2a7910235ce82d5fc1097c7f736e28a5d257f75b901b83792f",
+      "gain_db": -11.47,
+      "lufs": -26.0,
+      "true_peak_dbtp": -14.0
+    },
+    {
+      "id": "poder_alianza_norte",
+      "sha256": "85da596957757c500a15172d4ff984ccb331e15884cc7c8868324e42ae80e45b",
+      "gain_db": -11.44,
+      "lufs": -26.0,
+      "true_peak_dbtp": -13.8
+    },
+    {
+      "id": "poder_confederacion_solar",
+      "sha256": "b20792f36f6f9bd77340e56bf7bc18c8b86690507495e08686b0c8d085b3d64b",
+      "gain_db": -10.05,
+      "lufs": -26.0,
+      "true_peak_dbtp": -12.4
+    },
+    {
+      "id": "poder_dominio_turquesa",
+      "sha256": "7185ce71e200bf79d24477246b7a2163aa1d9daf267ff2fcfb2a683e66418308",
+      "gain_db": -11.47,
+      "lufs": -26.0,
+      "true_peak_dbtp": -13.7
+    },
+    {
+      "id": "poder_legion_ambar",
+      "sha256": "4ba4f7c2e1331dc61973a163d335ac07bb9ad76cfde6f272b21ed6261f23f308",
+      "gain_db": -11.45,
+      "lufs": -26.0,
+      "true_peak_dbtp": -14.4
+    },
+    {
+      "id": "poder_orden_onix",
+      "sha256": "77dc6bd15959fe503e61214a3589008c49797b05c6265f3a784d4d29bca6bb22",
+      "gain_db": -11.5,
+      "lufs": -26.0,
+      "true_peak_dbtp": -15.1
+    },
+    {
+      "id": "poder_pacto_escarlata",
+      "sha256": "24414ea6dbc58317c7113429074f35ec07ddd4a5f5a1e3396f2c756679e18a40",
+      "gain_db": -11.46,
+      "lufs": -26.0,
+      "true_peak_dbtp": -14.4
+    },
+    {
+      "id": "poder_sindicato_violeta",
+      "sha256": "e08ea278c95914b9773edc3e401dc7e1054849d4b6e00b458d651e2a930a00f9",
+      "gain_db": -9.629999999999999,
+      "lufs": -26.0,
+      "true_peak_dbtp": -10.6
+    },
+    {
+      "id": "poder_union_verde",
+      "sha256": "c2b2b062f74e34b9e9869b9002fd671fdf86e109459fccfd4b5a36961025c43d",
+      "gain_db": -9.67,
+      "lufs": -26.0,
+      "true_peak_dbtp": -11.6
+    },
+    {
+      "id": "seleccion_comandantes",
+      "sha256": "b28525b1bcac2db1ec3792d410bbcd8982d12175c8a09803d24f4bc0b6050d5c",
+      "gain_db": -10.91,
+      "lufs": -25.9,
+      "true_peak_dbtp": -13.0
+    },
+    {
+      "id": "superpoder",
+      "sha256": "fd18dc11a234da1d5dff54a039d7cfa689469031afdb68064e681e12faee69dd",
+      "gain_db": -10.9,
+      "lufs": -26.0,
+      "true_peak_dbtp": -11.8
+    }
+  ]
+}

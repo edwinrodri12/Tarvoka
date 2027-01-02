@@ -30,7 +30,7 @@ func _run() -> void:
     assert(not Session.move(after_move, "A", Vector2i(3,3))["valid"])
     assert(Hints.for_unit(after_move, "A")["moves"].is_empty())
     assert(Hints.for_unit(after_move, "A")["attacks"].has(Vector2i(4,2)))
-    assert(Hints.unit_summary(after_move, "A").contains("Movio; puede atacar"))
+    assert(Hints.unit_summary(after_move, "A").contains("Movió; puede atacar"))
     assert(Hints.unit_summary(after_move, "A").contains("Alcance ataque 1-1"))
 
     # Mid-turn save must preserve an unused attack on the new cell.

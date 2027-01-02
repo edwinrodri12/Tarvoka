@@ -12,6 +12,7 @@ from verify_android_native_elf import inspect_apk
 
 PACKAGE = "com.edwinrodri12.tarvoka.playableqa"
 ACTIVITY = "com.godot.game.GodotApp"
+PERMISSION = "uses-permission: name='android.permission.INTERNET'"
 
 
 def run(*args):
@@ -26,9 +27,11 @@ def manifest(badging, xmltree, *, evolution=False):
     require(re.findall(r"^application-label:'([^']+)'", badging, re.M) == [label], "Wrong trial label")
     require(re.findall(r"^launchable-activity: name='([^']+)'", badging, re.M) == [ACTIVITY], "Wrong launcher")
     require(re.findall(r"^native-code: (.*)$", badging, re.M) == ["'arm64-v8a'"], "Unexpected ABI")
-    require(not re.search(r"^\s*(application-debuggable|uses-permission)", badging, re.M),
-            "Debuggable or permission-bearing trial")
-    require(not re.search(r"^\s*E: uses-permission", xmltree, re.M), "Unexpected manifest permission")
+    require(not re.search(r"^\s*application-debuggable", badging, re.M), "Debuggable trial")
+    # Only the match between two phones over Wi-Fi asks for anything.
+    asked = re.findall(r"^\s*uses-permission.*$", badging, re.M)
+    require(all(row.strip() == PERMISSION for row in asked) and len(asked) <= 1, "Unexpected permission")
+    require(len(re.findall(r"^\s*E: uses-permission", xmltree, re.M)) == len(asked), "Unexpected manifest permission")
     require(not re.search(r"android:(?:debuggable|testOnly)\([^)]*\)=\(type 0x12\)0x(?:ffffffff|1)\b",
                           xmltree, re.I), "Invalid application flags")
     result = {"package": package, "version_code": int(rows[0][1]), "version_name": rows[0][2],

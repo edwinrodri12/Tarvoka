@@ -7,6 +7,9 @@ const Dossier = preload("res://scripts/ui/UnitDossierData.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
+const Transport = preload("res://scripts/core/TroopTransport.gd")
+const Electronic = preload("res://scripts/core/ElectronicWarfare.gd")
+const Visibility = preload("res://scripts/core/Visibility.gd")
 const Camps = preload("res://scripts/core/CampTactics.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
@@ -89,8 +92,20 @@ static func inspect(state: Dictionary, unit_id: String, viewer: int = 0) -> Dict
         var camp_name: String = {"defensivo":"defensivo","reconocimiento":"de reconocimiento","suministros":"de suministros","medico":"médico"}.get(camp_kind,camp_kind)
         features.append("Campamento %s: %s" % [camp_name,
             "construcción según turno y recursos" if configured else "requiere reglas de escenario y economía"])
-    if role in ["apc","ifv","transport_heli","landing_ship"]:
-        features.append("Transporte de tropas: pendiente")
+    var seats: int = Transport.capacity(role)
+    if seats > 0:
+        var riders: Array = Transport.aboard(selected).map(func(rider): return Roles.label(rider["role"]))
+        features.append("Transporta %d %s" % [seats,"unidades terrestres" if role == "landing_ship" else ("escuadra de infantería" if seats == 1 else "escuadras de infantería")])
+        if not riders.is_empty():
+            features.append("A bordo: "+", ".join(riders))
+    if role == "ew":
+        features.append("Impide atacar a los drones enemigos a %d casillas" % Electronic.RADIUS)
+    elif role in Electronic.LINKED:
+        features.append("Pierde el enlace cerca de una unidad enemiga de guerra electrónica")
+    if role == "submarine":
+        features.append("Con niebla solo lo descubren el sonar o una unidad contigua")
+    elif Visibility.SONAR.has(role):
+        features.append("Sonar: descubre submarinos a %d casillas" % Visibility.SONAR[role])
     if features.is_empty():
         features.append("Sin habilidades adicionales activas registradas")
     # U1: lead with the shared rule-derived profile so the full card says

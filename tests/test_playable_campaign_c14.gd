@@ -1,5 +1,9 @@
 extends SceneTree
 
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
+
 const Access = preload("res://scripts/core/CampaignAccess.gd")
 const Night = preload("res://scripts/core/CampaignNightShiftMission.gd")
 const Refine = preload("res://scripts/core/CampaignRefineryMission.gd")
@@ -9,6 +13,7 @@ const Ledger = preload("res://scripts/core/CampaignNarrativeLedger.gd")
 const Scene = preload("res://scenes/CampaignChapter14.tscn")
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     call_deferred("_run")
 
 static func _earn_c13() -> void:
@@ -54,7 +59,7 @@ func _run() -> void:
     _tap(screen,Vector2i(5,4))
     screen.special_button.pressed.emit()
     _tap(screen,Night.DEPOT)
-    assert(screen.confirm.visible and screen.confirm.text == "FABRICAR G10")
+    assert(screen.confirm.visible and screen.confirm.text == "FABRICAR ARTILLERÍA")
     screen.confirm.pressed.emit()
     screen.special_button.pressed.emit()
     _tap(screen,Vector2i(3,4))
@@ -72,7 +77,7 @@ func _run() -> void:
             "escort:R:1:4","end","move:R:1:3","escort:R:0:4"]:
         screen._apply(order)
     var storage := Store.new(14)
-    assert(screen.status_label.text.contains("G10") and storage.load(storage.archive_path()) == screen.mission)
+    assert(screen.status_label.text.contains("ARTILLERÍA") and storage.load(storage.archive_path()) == screen.mission)
     assert(Access.progress_snapshot()["earned_profiles"] == ["G09","G10"])
     assert(Ledger.snapshot()["chapters"][14]["flags"] == ["c14_produccion_completa","c14_cuadrilla_evacuada"])
     viewport.queue_free()

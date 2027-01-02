@@ -6,6 +6,7 @@ const Turns = preload("res://scripts/core/Turns.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
+const Tape = preload("res://scripts/core/ActionTape.gd")
 
 # Immutable movement action. Relocation is once per turn; it does NOT consume a subsequent attack.
 static func move(units: Array, unit_id: String, destination: Vector2i, faction: int, terrain: Array, weather: String = "clear", planned: Array[Vector2i] = []) -> Dictionary:
@@ -55,9 +56,12 @@ static func move(units: Array, unit_id: String, destination: Vector2i, faction: 
         mover["pos"] = step["cell"]
         mover["moved"] = true
         return {"valid":true,"units":result,"cost":step["cost"],"interrupted":step["cell"]!=destination,"move_route":step["route"]}
-    var reachable := movement_field(units,mover,terrain,weather)
+    var links: Variant = {} if Tape.listening() else null
+    var reachable := movement_field(units,mover,terrain,weather,links)
     if not reachable.has(destination):
         return rejected
+    if links != null:
+        Tape.moved(unit_id,mover["pos"],destination,links)
     Logistics.consume_move(mover, int(reachable[destination]))
     mover["pos"] = destination
     mover["moved"] = true

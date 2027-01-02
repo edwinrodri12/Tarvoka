@@ -31,7 +31,7 @@ jobs:
           git rev-parse HEAD > /tmp/family-compatibility/commit.txt
           timeout --signal=TERM --kill-after=5s 120s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_unit_family_compatibility.gd 2>&1 | tee /tmp/family-compatibility/results.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/family-compatibility/results.log; then exit 1; fi
-          grep -F 'PASS unit family compatibility: 32 legacy roles, 23 active families, 9 variants, M09 proposed only' /tmp/family-compatibility/results.log
+          grep -F 'PASS unit family compatibility: 36 roles, 27 active families, 9 variants, M09 proposed only' /tmp/family-compatibility/results.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:

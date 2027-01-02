@@ -4,6 +4,7 @@ class_name TarvokaG11MechanicalDetailV14
 # G11 V14: actual Godot meshes, not a 2D concept or overlay.
 # Art only: preserves the V13 ten-tooth sprockets, faction roof, rocket bores,
 # damage rules, movement distances, ammunition, economy and combat statistics.
+const FinishV2 = preload("res://scripts/ui/G11FinishV2.gd")
 const FLAG := "tarvoka_g11_mechanical_detail_v14"
 const ROOT := "G11_CascoRaiz"
 const TURRET := "G11_GiroPlataforma"
@@ -65,8 +66,8 @@ static func _hose_point(a: Vector3, b: Vector3,
 static func update_hoses(model: Node3D) -> bool:
     if model == null or not bool(model.get_meta(FLAG,false)):
         return false
-    var turret := model.find_child(TURRET,true,false) as Node3D
-    var elevation := model.find_child(LAUNCHER,true,false) as Node3D
+    var turret := FinishV2.part(model,TURRET) as Node3D
+    var elevation := FinishV2.part(model,LAUNCHER) as Node3D
     if turret == null or elevation == null:
         return false
     for side in _SIDES:
@@ -83,7 +84,7 @@ static func update_hoses(model: Node3D) -> bool:
                 sign*0.160,-0.125,0.080)
             for segment in range(HOSE_SEGMENTS):
                 var label := "G11V14_Manguera_%d_%d_%02d" % [side,line,segment]
-                var link := turret.find_child(label,true,false) as MeshInstance3D
+                var link := FinishV2.part(turret,label) as MeshInstance3D
                 if link == null:
                     return false
                 var a: Vector3 = _hose_point(

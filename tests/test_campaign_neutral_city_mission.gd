@@ -1,5 +1,9 @@
 extends SceneTree
 
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
+
 const City = preload("res://scripts/core/CampaignNeutralCityMission.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const COURSE := ["move:B:5:2","move:A:4:2","move:G1:5:1","move:G2:5:6","end",
@@ -16,6 +20,7 @@ func _apply(orders: Array) -> Dictionary:
     return state
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     var danger: Dictionary = _apply(["move:A:4:3","end","end"])
     var field: Dictionary = danger["field"].duplicate(true)
     assert(Field.fire(field,"A","D",0))

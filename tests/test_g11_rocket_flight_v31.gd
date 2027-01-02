@@ -18,6 +18,7 @@ func _check(ok: bool,why: String)->void:
         push_error("G11 V31 actual salvo QA: "+why)
 
 func _initialize()->void:
+    preload("res://tests/reduced_models.gd").units()
     call_deferred("_run")
 
 func _run()->void:

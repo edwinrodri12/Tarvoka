@@ -53,7 +53,8 @@ jobs:
           # budget and falls back to LOD6 beyond it, like the other roles.
           grep -Fq 'Models.build("infantry_engineer",engineer_faction,true,engineer_level)' scripts/ui/BattleTerrain3D.gd
           grep -Fq 'engineer_level: int = 8 if high_quality or detailed < detail_limit else 6' scripts/ui/BattleTerrain3D.gd
-          grep -Fq 'FactionIdentity.key_for(state,faction)' scripts/ui/BattleTerrain3D.gd
+          # Since 34c7c7fb2 every command fights under its own nation (seat).
+          grep -Fq 'FactionIdentity.key_for(state,seat)' scripts/ui/BattleTerrain3D.gd
           grep -Fq 'MAX_DETAILED_UNITS' scripts/ui/BattleTerrain3D.gd
           test -s scripts/ui/InfantryEngineerDorsalV12.gd
           test -s scripts/ui/InfantryEngineerGearV15.gd

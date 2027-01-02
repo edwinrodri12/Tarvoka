@@ -126,7 +126,7 @@ func _check_ai_structure_privacy(board:Control,rules:Dictionary)->void:
         if fog:
             assert(board.last_enemy_turn_report=="Turno enemigo finalizado. Inteligencia limitada por niebla.")
         else:
-            assert(board.last_enemy_turn_report.contains("0 campamentos construidos, 1 atacados."))
+            assert(board.last_enemy_turn_report.contains("Campamentos: 0 construidos, 1 atacados."))
         assert(board.state==Session.end_turn(expected["state"])["state"])
         assert(Codec.decode(Codec.encode(board.state))==board.state)
     board.tactical_action_committed.disconnect(listener)

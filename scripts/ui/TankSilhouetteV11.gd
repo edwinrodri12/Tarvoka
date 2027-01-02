@@ -226,7 +226,7 @@ static func finish_materials(model: Node3D) -> int:
         var piece: MeshInstance3D = node as MeshInstance3D
         if piece == null or piece.material_override == null:
             continue
-        var mat: StandardMaterial3D = piece.material_override.duplicate(true) as StandardMaterial3D
+        var mat: StandardMaterial3D = piece.material_override.duplicate() as StandardMaterial3D
         var part_name: String = str(piece.name)
         var armor: bool = "Mordaza" in part_name or "Glacis" in part_name
         var black: bool = "Linea" in part_name or "Union" in part_name or "Nervio" in part_name or "Entrada" in part_name
@@ -253,7 +253,7 @@ static func finish_materials(model: Node3D) -> int:
             str(record[0]),true,false) as MeshInstance3D
         if solid == null or solid.material_override == null:
             continue
-        var coat: StandardMaterial3D = solid.material_override.duplicate(true) as StandardMaterial3D
+        var coat: StandardMaterial3D = solid.material_override.duplicate() as StandardMaterial3D
         coat.albedo_color = record[1]
         coat.albedo_texture = V10._enamel_mask(false)
         coat.roughness = 0.76

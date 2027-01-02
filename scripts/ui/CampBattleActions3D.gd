@@ -50,7 +50,7 @@ static func _public_model(scene:Node,cell:Vector2i,kind:String,owner:int,viewer:
         return null
     if not bool(model.get_meta("camp_native_battle",false)) or model.get_meta("owner_public",-1)!=owner or model.get_meta("battle_cell")!=cell:
         return null
-    if model.get_meta("camp_kind","")!=kind or model.get_meta("visual_lod",0)!=8:
+    if model.get_meta("camp_kind","")!=kind or int(model.get_meta("visual_lod",0)) not in [8,13]:
         return null
     return model
 

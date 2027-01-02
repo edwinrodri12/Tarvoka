@@ -17,9 +17,9 @@ func _ready() -> void:
         "title":"29 · LAS CIFRAS DEL ENEMIGO","faction":4,
         "opening":"SINDICATO VIOLETA: Los testigos cuestionan nuestro parte. El servidor que guarda el inventario se borrará al terminar la cuarta ronda.",
         "objective":"Con APOYO, recoge el testimonio con G desde una casilla vecina y copia el servidor con R encima. Selecciona R y pulsa APOYO sobre TESTIGOS para certificar el informe.",
-        "optional":"Usa el A04 en dos rondas. Antes de certificar, R puede recuperar el respaldo en COPIA.",
+        "optional":"Usa el dron de combate en dos rondas. Antes de certificar, R puede recuperar el respaldo en COPIA.",
         "locked":"Resuelve las órdenes de Ámbar para acceder al inventario.",
-        "victory":"VICTORIA · INVENTARIO CERTIFICADO Y A04 DESBLOQUEADO",
+        "victory":"VICTORIA · INVENTARIO CERTIFICADO Y DRON DE COMBATE DESBLOQUEADO",
         "events":Mission.EVENTS,"choices":{},"setup":Mission.begin.bind(linked),
         "support_actions":{"scan":"COPIAR ARCHIVO","contact":"RECOGER TESTIMONIO","extract":"CERTIFICAR INFORME"},
         "markers":{Mission.SERVER:"SERVIDOR",Mission.WITNESSES:"TESTIGOS",Mission.ARCHIVE:"COPIA"},
@@ -34,13 +34,13 @@ func _archive() -> bool:
     return Access.remember_scenario(29,mission,completion_path)
 
 func _special_order(cell: Vector2i) -> String:
-    if selected == Mission.GUARD and cell == Mission.WITNESSES:
+    if selected == Mission.GUARD and cell == Maps.at(mission,Mission.WITNESSES):
         return "contact:witnesses"
     if selected == Mission.SCOUT:
-        if cell == Mission.SERVER:
+        if cell == Maps.at(mission,Mission.SERVER):
             return "scan:server"
-        if cell == Mission.ARCHIVE:
+        if cell == Maps.at(mission,Mission.ARCHIVE):
             return "scan:audit"
-        if cell == Mission.WITNESSES:
+        if cell == Maps.at(mission,Mission.WITNESSES):
             return "extract"
     return ""

@@ -20,7 +20,10 @@ const CAPACITIES := {
     "bomber": [3, 18], "patrol": [6, 20],
     "missile_boat": [4, 20], "corvette": [6, 24],
     "frigate": [7, 24], "destroyer": [7, 25],
-    "submarine": [4, 22], "landing_ship": [0, 24], "usv": [1, 9]
+    "submarine": [4, 22], "landing_ship": [0, 24], "usv": [1, 9],
+    # Specialists of 24-dic; the frozen part is the quote algorithm.
+    "infantry_commando": [6, 0], "infantry_sniper": [4, 0],
+    "infantry_logistic": [3, 0], "infantry_medic": [3, 0]
 }
 
 static func ammo_capacity(role: String) -> int:
@@ -157,12 +160,12 @@ static func alert(unit: Dictionary) -> String:
     var ammo_max: int = ammo_capacity(role)
     var fuel_max: int = fuel_capacity(role)
     if ammo_max > 0 and int(unit["ammo"]) <= maxi(1, ammo_max / 4):
-        messages.append("MUNICION AGOTADA" if int(unit["ammo"]) == 0 else "Municion baja")
+        messages.append("MUNICIÓN AGOTADA" if int(unit["ammo"]) == 0 else "Munición baja")
     if fuel_max > 0 and int(unit["fuel"]) <= maxi(2, fuel_max / 4):
         messages.append("SIN COMBUSTIBLE" if int(unit["fuel"]) == 0 else "Combustible bajo")
     if role == "logistics" and unit.has("supply_ammo"):
         if int(unit["supply_ammo"]) <= 3 or int(unit["supply_fuel"]) <= 5:
-            messages.append("Carga logistica baja")
+            messages.append("Carga logística baja")
     return " | ".join(messages)
 
 # Small helicopters and light reconnaissance drones can land briefly beside

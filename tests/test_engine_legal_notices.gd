@@ -54,7 +54,7 @@ func _run() -> void:
     credits.category_buttons[3].pressed.emit()
     await settle()
     check(credits.notices_button.visible and not credits.notices_panel.visible,"notices tab collapsed")
-    check(credits.fact_values[0].text=="POR CONFIRMAR","project authors not invented")
+    check(credits.fact_values[0].text=="TARVOKA","project authors not invented")
     credits.notices_button.pressed.emit()
     await settle()
     check(credits.notices_panel.visible and credits.notices_text.text==Engine.get_license_text(),"real UI opens original license")

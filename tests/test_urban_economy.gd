@@ -148,17 +148,18 @@ func _check_purchase_serial_authority() -> void:
     for side in [0,1]:
         for modern in [false,true]:
             var factory := Vector2i(0 if side == 0 else 9,3)
+            var recruit: String = "infantry_logistic" if modern else "scout" # Scouts are not sold in modern matches.
             var units: Array = [
                 Roles.make_unit("A",side,Vector2i(1 if side == 0 else 8,2),"line"),
                 Roles.make_unit("X",1-side,Vector2i(8 if side == 0 else 1,2),"line")
             ]
             var base: Dictionary = Session.start(units,Scenarios.terrain(0),side,false,false,true,modern)
             var clean: Dictionary = base.duplicate(true)
-            assert(Economy.can_purchase(base,factory,"scout"))
-            assert(Economy.can_purchase_any(base,factory,["invalid","scout","line"]))
-            var first: Dictionary = Session.purchase(base,factory,"scout")
+            assert(Economy.can_purchase(base,factory,recruit))
+            assert(Economy.can_purchase_any(base,factory,["invalid",recruit,"line"]))
+            var first: Dictionary = Session.purchase(base,factory,recruit)
             assert(first["valid"] and first["unit_id"] == "N1" and base == clean)
-            assert(not Economy.can_purchase_any(first["state"],factory,["line","scout"]))
+            assert(not Economy.can_purchase_any(first["state"],factory,["line",recruit]))
             for kind in ["duplicate","dead_duplicate","empty_id","numeric_id","missing_id","not_dictionary","exhausted_serial","last_serial_collision","invalid_economy","invalid_terrain"]:
                 var bad: Dictionary = clean.duplicate(true)
                 match kind:
@@ -186,10 +187,10 @@ func _check_purchase_serial_authority() -> void:
                     "invalid_terrain":
                         bad["terrain"] = "bad"
                 var frozen: Dictionary = bad.duplicate(true)
-                assert(not Economy.can_purchase(bad,factory,"scout"))
-                assert(not Economy.can_purchase_any(bad,factory,["scout","line","invalid"]))
-                assert(_legacy_purchase_serial(bad,factory,"scout")==-1)
-                var denied: Dictionary = Economy.purchase(bad,factory,"scout")
+                assert(not Economy.can_purchase(bad,factory,recruit))
+                assert(not Economy.can_purchase_any(bad,factory,[recruit,"line","invalid"]))
+                assert(_legacy_purchase_serial(bad,factory,recruit)==-1)
+                var denied: Dictionary = Economy.purchase(bad,factory,recruit)
                 assert(not denied["valid"] and denied["state"] == frozen and bad == frozen)
                 denied["state"]["units"][0]["hp"] = 99
                 assert(bad == frozen)
@@ -200,15 +201,15 @@ func _check_purchase_serial_authority() -> void:
             corpse["hp"] = 0
             corpse["id"] = "N1"
             collision["units"].append(corpse)
-            assert(Economy.can_purchase(collision,factory,"scout"))
-            var skipped: Dictionary = Session.purchase(collision,factory,"scout")
+            assert(Economy.can_purchase(collision,factory,recruit))
+            var skipped: Dictionary = Session.purchase(collision,factory,recruit)
             assert(skipped["valid"] and skipped["unit_id"] == "N2")
             assert(skipped["state"]["economy"]["next_unit"] == 3)
             assert(Codec.decode(Codec.encode(skipped["state"])) == skipped["state"])
             var last: Dictionary = clean.duplicate(true)
             last["economy"]["next_unit"] = 99998
-            assert(Economy.can_purchase(last,factory,"scout"))
-            var final: Dictionary = Session.purchase(last,factory,"scout")
+            assert(Economy.can_purchase(last,factory,recruit))
+            var final: Dictionary = Session.purchase(last,factory,recruit)
             assert(final["valid"] and final["unit_id"] == "N99998")
             assert(final["state"]["economy"]["next_unit"] == 99999)
             assert(Codec.decode(Codec.encode(final["state"])) == final["state"])
@@ -224,6 +225,7 @@ func _check_purchase_roster_types() -> void:
             var edge: int = 0 if side == 0 else 9
             var dx: int = 1 if side == 0 else -1
             var factory := Vector2i(edge,3)
+            var recruit: String = "infantry_logistic" if modern else "scout"
             var base: Dictionary = Session.start([
                 Roles.make_unit("A",side,Vector2i(edge+dx,2),"line"),
                 Roles.make_unit("E",1-side,Vector2i(9-edge-dx,2),"line")
@@ -254,20 +256,20 @@ func _check_purchase_roster_types() -> void:
                     "negative_position": bad["units"][0]["pos"] = Vector2i(-1,3)
                     "invalid_domain": bad["units"][0]["domain"] = "invalid"
                 var frozen: Dictionary = bad.duplicate(true)
-                assert(not Economy.can_purchase(bad,factory,"scout"),kind)
-                assert(not Economy.can_purchase_any(bad,factory,["scout","line","invalid"]),kind)
-                assert(_legacy_purchase_serial(bad,factory,"scout")==-1,kind)
-                var denied: Dictionary = Economy.purchase(bad,factory,"scout")
+                assert(not Economy.can_purchase(bad,factory,recruit),kind)
+                assert(not Economy.can_purchase_any(bad,factory,[recruit,"line","invalid"]),kind)
+                assert(_legacy_purchase_serial(bad,factory,recruit)==-1,kind)
+                var denied: Dictionary = Economy.purchase(bad,factory,recruit)
                 assert(not denied["valid"] and denied["state"] == frozen and bad == frozen)
                 denied["state"]["economy"]["credits"][side] = 0
                 assert(bad == frozen)
                 checked += 1
-            assert(base == original and Economy.can_purchase(base,factory,"scout"))
+            assert(base == original and Economy.can_purchase(base,factory,"line"))
             var corpse: Dictionary = Roles.make_unit("x".repeat(64),side,factory,"line")
             corpse["hp"] = 0
             base["units"].append(corpse)
-            assert(Economy.can_purchase(base,factory,"scout"))
-            var bought: Dictionary = Session.purchase(base,factory,"scout")
+            assert(Economy.can_purchase(base,factory,recruit))
+            var bought: Dictionary = Session.purchase(base,factory,recruit)
             assert(bought["valid"] and bought["unit_id"] == "N1")
             assert(Codec.decode(Codec.encode(bought["state"])) == bought["state"])
     assert(checked == 84)
@@ -414,7 +416,7 @@ static func _legacy_purchase_serial(state: Dictionary, factory_pos: Vector2i, ro
         return -1
     var modern: bool = bool(state["economy"].get("modern", false))
     var producer: String = Economy.producer_for(role, modern)
-    if producer.is_empty():
+    if producer.is_empty() or (modern and role in Roles.RETIRED):
         return -1
     var site: Dictionary = Economy.site_at(state["economy"], factory_pos)
     if site.is_empty() or str(site["kind"]) != producer:
@@ -460,9 +462,7 @@ static func _legacy_factory_status(state:Dictionary,site:Dictionary,viewer:int,m
         return "used"
     if int(state.get("winner",-1))!=-1 or int(state.get("faction",-1))!=viewer:
         return "wait"
-    var roles:Array=Roles.ORDER.duplicate()
-    if modern:
-        roles.append_array(Arsenal.ORDER)
+    var roles:Array=Roles.catalog(modern)
     var min_cost:int=9999999
     var has_role:bool=false
     for role_id in roles:
@@ -548,7 +548,7 @@ func _check_batch_purchase()->void:
                         var expected:int=_legacy_purchase_serial(state,pos,role)
                         assert(Economy._purchase_serial(state,pos,role)==expected)
                         any=any or expected>=1
-                        if Economy.producer_for(role,true)==site["kind"]:
+                        if Economy.producer_for(role,true)==site["kind"] and role not in Roles.RETIRED:
                             candidates.append(role)
                         singles+=1
                     assert(Economy.can_purchase_any(state,pos,all_roles)==any)

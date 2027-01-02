@@ -5,7 +5,7 @@ extends SceneTree
 const Roster=preload("res://scripts/ui/InfantryCampRosterV1.gd")
 const Models=preload("res://scripts/ui/UnitModels3D.gd")
 const Finish=preload("res://scripts/ui/InfantryVariantsV4.gd")
-const Arsenal=preload("res://scripts/core/ModernArsenal.gd")
+const Economy=preload("res://scripts/core/UrbanEconomy.gd")
 var failures:int=0
 
 func check(ok: bool, description:String)->void:
@@ -48,9 +48,11 @@ func _run()->void:
                 check(Finish.has_model(model,role) and model.find_child(
                     str(Finish.MARKER[role]),true,false)!=null,
                     "unique physical equipment "+role)
-            if role not in ["line"]:
-                check(not Arsenal.valid(role),
-                    "non-approved tactical role must not activate "+role)
+            # Edwin approved the specialists for play (24-dic-2026), trained in
+            # the barracks ("factory" in saves) and nowhere else. The engineer keeps its own id.
+            var played:String="engineer" if role=="infantry_engineer" else role
+            check(Economy.producer_for(played,true)=="factory",
+                "trained only in the barracks: "+role+" => "+str(Economy.producer_for(played,true)))
             model.free()
     if failures>0:
         quit(1)

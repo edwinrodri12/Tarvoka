@@ -46,7 +46,7 @@ static func _roof_materials(model: Node3D) -> int:
         var previous: StandardMaterial3D = piece.material_override as StandardMaterial3D
         if previous == null:
             continue
-        var finish: StandardMaterial3D = previous.duplicate(true) as StandardMaterial3D
+        var finish: StandardMaterial3D = previous.duplicate() as StandardMaterial3D
         finish.albedo_texture = _roof_albedo
         finish.normal_enabled = true
         finish.normal_texture = _roof_normal
@@ -83,7 +83,7 @@ static func refine_faction_paint(model: Node3D, faction_tint: Color) -> int:
         var original: StandardMaterial3D = stripe.material_override as StandardMaterial3D
         if original == null:
             continue
-        var mat: StandardMaterial3D = original.duplicate(true) as StandardMaterial3D
+        var mat: StandardMaterial3D = original.duplicate() as StandardMaterial3D
         mat.albedo_color = pigment
         mat.albedo_texture = _roof_albedo
         mat.normal_enabled = true

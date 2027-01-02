@@ -12,11 +12,26 @@ static func _hash(x: int, y: int, salt: int) -> float:
     n = posmod(n*n*17+193,32749)
     return float(n)/32749.0
 
+# Drawn beforehand by tools/bake_ground_pictures.gd with the functions of this
+# script, the rock and the mist: 65,536 points each, one after another, held up
+# the first battle for a third of a second. Without its file it is drawn here.
+const FOLDER := "res://assets/ground"
+const STYLES := ["soil","sand","pavement","asphalt","water"]
+const BIOMES := ["temperate","winter","canyon","coastal","desert","tropical","wetland","urban","archipelago"]
+
+static func ready_made(name: String) -> Texture2D:
+    var path: String = "%s/%s.res" % [FOLDER,name]
+    return load(path) as Texture2D if ResourceLoader.exists(path) else null
+
 static func texture(style: String, high_quality: bool = false) -> Texture2D:
     var key: String = style+("/high" if high_quality else "")
-    if _cached.has(key):
-        return _cached[key]
-    var pixels: int = HIGH_TILE_SIZE if high_quality else TILE_SIZE
+    if not _cached.has(key):
+        var pixels: int = HIGH_TILE_SIZE if high_quality else TILE_SIZE
+        var made: Texture2D = ready_made("%s_%d" % [style,pixels])
+        _cached[key] = made if made != null else ImageTexture.create_from_image(picture(style,pixels))
+    return _cached[key]
+
+static func picture(style: String, pixels: int) -> Image:
     var img: Image = Image.create(pixels,pixels,false,Image.FORMAT_RGBA8)
     var salt: int = 11 if style=="soil" else 29 if style=="rock" else 61 if style=="sand" else 73 if style=="pavement" else 47
     for y in range(pixels):
@@ -39,23 +54,36 @@ static func texture(style: String, high_quality: bool = false) -> Texture2D:
             elif style=="pavement":
                 var seam: bool = floori(sx)%16==0 or floori(sy)%16==0
                 level = 0.76 if seam else 0.90+grain*0.055
+            elif style=="asphalt":
+                level = 0.90+grain*0.10
             elif style=="water":
-                var wave: float = 0.5+0.5*sin((sx+sy*2.0)*0.38)
-                level = 0.90+wave*0.055+grain*0.035
+                level = _waves(TAU*sx/TILE_SIZE,TAU*sy/TILE_SIZE)+grain*0.02
             img.set_pixel(x,y,Color(level,level,level,1.0))
     img.generate_mipmaps()
-    var result: ImageTexture = ImageTexture.create_from_image(img)
-    _cached[key] = result
-    return result
+    return img
+
+# Wavelets that the wind pushes, with calmer patches. Whole numbers of waves
+# each way: the sea repeats this drawing every seven tiles, and a straight
+# line crossed it wherever the old one did not meet itself.
+static func _waves(u: float, v: float) -> float:
+    var bend: float = 1.4*sin(2.0*u-v+0.5)+0.9*sin(3.0*v-u+1.0)
+    var swell: float = pow(0.5+0.5*sin(3.0*u+9.0*v+bend*1.6),2.0)
+    var ripple: float = pow(0.5+0.5*sin(8.0*u+13.0*v-bend*2.0+sin(5.0*u)),3.0)
+    var calm: float = 0.5+0.5*sin(2.0*u-3.0*v+sin(u+v))
+    return 0.90+0.05*swell*(0.45+0.55*calm)+0.045*ripple*(1.0-0.6*calm)+0.012*calm
 
 # V44–V52: nine low-contrast, periodic terrain microtextures. All are
 # grayscale, so tactical terrain colors and faction livery remain intact.
 # One texture per biome/style, shared across all chunks.
 static func biome_texture(biome: String, high_quality: bool = false) -> Texture2D:
     var key: String = "biome_v44_"+biome+("/high" if high_quality else "")
-    if _cached.has(key):
-        return _cached[key]
-    var pixels := HIGH_TILE_SIZE if high_quality else TILE_SIZE
+    if not _cached.has(key):
+        var pixels: int = HIGH_TILE_SIZE if high_quality else TILE_SIZE
+        var made: Texture2D = ready_made("biome_%s_%d" % [biome,pixels])
+        _cached[key] = made if made != null else ImageTexture.create_from_image(biome_picture(biome,pixels))
+    return _cached[key]
+
+static func biome_picture(biome: String, pixels: int) -> Image:
     var img: Image = Image.create(pixels,pixels,false,Image.FORMAT_RGBA8)
     for y in range(pixels):
         for x in range(pixels):
@@ -86,9 +114,7 @@ static func biome_texture(biome: String, high_quality: bool = false) -> Texture2
             var level: float = 0.84+0.065*broad+0.065*detail+0.03*grain
             img.set_pixel(x,y,Color(level,level,level,1.0))
     img.generate_mipmaps()
-    var result: ImageTexture = ImageTexture.create_from_image(img)
-    _cached[key] = result
-    return result
+    return img
 
 static func apply(material: StandardMaterial3D,
         style: String, high_quality: bool = false) -> void:

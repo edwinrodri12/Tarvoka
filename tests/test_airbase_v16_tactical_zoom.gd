@@ -14,6 +14,7 @@ const Probe=preload("res://scripts/ui/City3DPerfProbeV7.gd")
 const OUTPUT="res://artifacts/airbase_v16_tactical_zoom"
 
 func _initialize() -> void:
+    preload("res://tests/reduced_models.gd").buildings()
     call_deferred("_run")
 
 func _capture(view:SubViewport,name:String) -> void:

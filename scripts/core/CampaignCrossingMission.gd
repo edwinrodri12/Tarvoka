@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
@@ -9,13 +10,14 @@ const Logistics = preload("res://scripts/core/Logistics.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
 
 const CHAPTER := "C10"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const LIMIT := 8
 const POST := Vector2i(6,3)
 const BRIDGE := Vector2i(4,5)
 const SUPPORT := Vector2i(5,5)
 const TRUCK := "T"
-const PLAYERS := ["G","R","P",TRUCK]
-const RIVALS := {"B":Vector2i(7,3),"L":Vector2i(7,4),"N":POST}
+const PLAYERS := ["G","R","P",TRUCK,"V1"]
+const RIVALS := {"B":Vector2i(7,3),"L":Vector2i(7,4),"N":POST,"W1":Vector2i(7,2)}
 const EVENTS := {
     "channel":"NORTE: Identifíquense. No hay autorización para cruzar.\nESCARLATA: Solicito apertura del corredor humanitario.",
     "shot":"OFICIAL: El mundo se enterará de quién disparó.\nESCARLATA: Asegúrate de que también sepa por qué.",
@@ -37,7 +39,10 @@ static func terrain() -> Array:
         ["mountain","forest","plain","plain","water","plain","plain","forest","plain","plain"]
     ]
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var units: Array = Logistics.equip_army([
         Roles.make_unit("G",0,Vector2i(3,5),"line"),
         Roles.make_unit("R",0,Vector2i(2,2),"scout"),
@@ -79,38 +84,38 @@ static func _fire(state: Dictionary, source: String, target: String, side: int) 
     if not state["local_shot"]:
         state["local_shot"] = true
         state["events_seen"].append("shot")
-    if state["bridge_intact"] and target_cell == BRIDGE:
+    if state["bridge_intact"] and target_cell == Maps.at(state,BRIDGE):
         state["bridge_intact"] = false
-        field["terrain"][BRIDGE.y][BRIDGE.x] = "plain"
+        field["terrain"][Maps.at(state,BRIDGE).y][Maps.at(state,BRIDGE).x] = "plain"
         state["events_seen"].append("bridge")
     return true
 
 static func _transport_ready(field: Dictionary) -> bool:
     var truck: Dictionary = Field.unit(field,TRUCK)
-    return truck["hp"] > 0 and truck["pos"] == SUPPORT
+    return truck["hp"] > 0 and truck["pos"] == Maps.at(field,SUPPORT)
 
 static func _resolve_loss(state: Dictionary) -> void:
     var field: Dictionary = state["field"]
     if Field.unit(field,TRUCK)["hp"] <= 0:
         state["status"] = "lost"
         state["failure"] = "transport"
-    elif not PLAYERS.any(func(id): return Economy.can_capture(Field.unit(field,id))):
+    elif not Maps.present(state,PLAYERS).any(func(id): return Economy.can_capture(Field.unit(field,id))):
         state["status"] = "lost"
         state["failure"] = "infantry"
 
 static func _end_round(state: Dictionary) -> void:
     var field: Dictionary = state["field"]
     Field.occupy(field,state["ownership"],0)
-    if state["ownership"][POST] == 0 and not "capture" in state["events_seen"]:
+    if state["ownership"][Maps.at(state,POST)] == 0 and not "capture" in state["events_seen"]:
         state["events_seen"].append("capture")
     field["units"] = Turns.begin_turn(field["units"],1)
-    for id in RIVALS:
-        var goal: Vector2i = RIVALS[id]
+    for id in Maps.present(state,RIVALS):
+        var goal: Vector2i = Maps.at(state,RIVALS)[id]
         if id == "N" and state["turn"] == 1:
-            goal = Vector2i(8,6)
+            goal = Maps.at(state,Vector2i(8,6))
         Field.approach(field,id,1,goal)
         if state["local_shot"]:
-            for target in PLAYERS:
+            for target in Field.targets(field,id,Maps.present(state,PLAYERS)):
                 if _fire(state,id,target,1):
                     break
     Field.occupy(field,state["ownership"],1)
@@ -118,8 +123,8 @@ static func _end_round(state: Dictionary) -> void:
     _resolve_loss(state)
     if state["status"] == "lost":
         return
-    var occupying: bool = field["units"].any(func(item): return item["faction"] == 0 and item["pos"] == POST and Economy.can_capture(item))
-    if state["ownership"][POST] == 0 and occupying:
+    var occupying: bool = field["units"].any(func(item): return item["faction"] == 0 and item["pos"] == Maps.at(state,POST) and Economy.can_capture(item))
+    if state["ownership"][Maps.at(state,POST)] == 0 and occupying:
         state["held"] += 1
     else:
         state["held"] = 0
@@ -128,7 +133,7 @@ static func _end_round(state: Dictionary) -> void:
         if not state["local_shot"]:
             state["events_seen"].append("elsewhere")
         state["events_seen"].append("epilogue")
-    elif state["turn"] == LIMIT:
+    elif state["turn"] == Level.limit(state,LIMIT,CHAPTER):
         state["status"] = "lost"
         state["failure"] = "deadline"
     else:
@@ -156,7 +161,7 @@ static func act(state: Dictionary, order: String) -> Dictionary:
 
 static func progress_text(state: Dictionary) -> String:
     var logistics: String = "en apoyo" if _transport_ready(state["field"]) else "en tránsito"
-    return "Ronda %d/%d · Control %d/2 · Transporte %s" % [state["turn"],LIMIT,mini(2,state["held"]),logistics]
+    return "Ronda %d/%d · Control %d/2 · Transporte %s" % [state["turn"],Level.limit(state,LIMIT,CHAPTER),mini(2,state["held"]),logistics]
 
 static func completed(state: Dictionary) -> bool:
     return state.get("status") == "won" and not encode(state).is_empty()

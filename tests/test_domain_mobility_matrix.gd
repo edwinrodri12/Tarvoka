@@ -44,7 +44,7 @@ func _run() -> void:
     board.require_order_confirmation=true
     board.autosave_enabled=false
     var roster := Roles.ORDER + Roles.Arsenal.ORDER
-    assert(roster.size()==32)
+    assert(roster.size()==36)
     for climate in Weather.TYPES:
         for kind in PALETTE:
             # Omitted traction and stale ground hints must never change flight.
@@ -53,7 +53,7 @@ func _run() -> void:
             assert(Rules.entry_cost_half(kind,"air",false,climate)==2)
             for role in roster:
                 _check_cell(board,role,kind,climate)
-    assert(checked==480 and shared>0 and blocked>0)
+    assert(checked==540 and shared>0 and blocked>0)
     _check_flight()
     _check_taps(board)
     board.free()

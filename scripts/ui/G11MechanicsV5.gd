@@ -4,6 +4,7 @@ class_name TarvokaG11MechanicsV5
 # V5 hero-only mechanical sculpture. Road wheels are real annular meshes,
 # drive sprockets have physical teeth, and the suspension moves with the rig.
 # Nothing here affects HP, attack, movement range, costs, fuel or ammunition.
+const FinishV2 = preload("res://scripts/ui/G11FinishV2.gd")
 const FLAG := "tarvoka_g11_mechanics_v5"
 const WHEELS_PER_SIDE := 6
 const TOOTH_COUNT := 16
@@ -169,20 +170,15 @@ static func _remove(root: Node, name: String) -> void:
 static func update_running_gear(model: Node3D, travel: float = 0.0) -> bool:
     if model == null or not bool(model.get_meta(FLAG,false)):
         return false
-    var root: Node3D = model.find_child(ROOT,true,false) as Node3D
+    var root: Node3D = FinishV2.part(model,ROOT) as Node3D
     if root == null:
         return false
     for side in [-1,1]:
         var sign: float = float(side)
         for axle in range(WHEELS_PER_SIDE):
-            var pivot := root.find_child(
-                "G11_RuedaPivot_%d_%d" % [side,axle],true,false) as Node3D
-            var damper := root.find_child(
-                "G11V5_Amortiguador_%d_%d" % [side,axle],
-                true,false) as MeshInstance3D
-            var piston := root.find_child(
-                "G11V5_VastagoSuspension_%d_%d" % [side,axle],
-                true,false) as MeshInstance3D
+            var pivot := FinishV2.part(root,"G11_RuedaPivot_%d_%d" % [side,axle]) as Node3D
+            var damper := FinishV2.part(root,"G11V5_Amortiguador_%d_%d" % [side,axle]) as MeshInstance3D
+            var piston := FinishV2.part(root,"G11V5_VastagoSuspension_%d_%d" % [side,axle]) as MeshInstance3D
             if pivot == null or damper == null or piston == null:
                 return false
             var z: float = pivot.position.z
@@ -190,8 +186,7 @@ static func update_running_gear(model: Node3D, travel: float = 0.0) -> bool:
             var lower := pivot.position+Vector3(sign*0.124,0.105,0)
             _position_link(damper,upper,upper.lerp(lower,0.64))
             _position_link(piston,upper.lerp(lower,0.43),lower)
-        var drive := root.find_child(
-            "G11V5_PinionTrasero_%d" % side,true,false) as Node3D
+        var drive := FinishV2.part(root,"G11V5_PinionTrasero_%d" % side) as Node3D
         if drive == null:
             return false
         drive.rotation_degrees.x = travel*720.0

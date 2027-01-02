@@ -26,8 +26,18 @@ func _replay(before: Dictionary, action: Dictionary) -> void:
             expected = Session.purchase(before,action["factory"],str(action["role"]))
         "resupply":
             expected = Session.resupply(before,str(action["unit_id"]))
+        "embark":
+            expected = Session.embark(before,str(action["unit_id"]),str(action["carrier_id"]))
+        "unload":
+            expected = Session.unload(before,str(action["unit_id"]),str(action["passenger_id"]),action["destination"])
+        "upgrade":
+            expected = Session.upgrade_facility(before,action["cell"])
+        "power":
+            expected = Session.activate_power(before)
+        "refit":
+            expected = action # The engine's own order, returned whole.
         _:
-            assert(false,"Unrecognized order")
+            assert(false,"Unrecognized order "+str(action["action"]))
     assert(expected.get("valid",false))
     assert(expected["state"] == action["state"],"AI order differs from authoritative engine")
 

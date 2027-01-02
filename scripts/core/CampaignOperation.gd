@@ -9,6 +9,8 @@ const Turns = preload("res://scripts/core/Turns.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 
 var CHAPTER: String
 var spec: Dictionary
@@ -17,7 +19,10 @@ func _init(number: int, definition: Dictionary) -> void:
     CHAPTER = "C%02d" % number
     spec = definition
 
-func start() -> Dictionary:
+func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+func _opening() -> Dictionary:
     var tiles := {".":"plain","f":"forest","=":"road","^":"mountain","~":"water"}
     var terrain: Array = []
     for line in spec["map"]:
@@ -63,15 +68,28 @@ func _met(state: Dictionary, tasks: Array) -> bool:
             return false
     return true
 
+# Reinforcements take part only in the editions that have them (CampaignMaps),
+# and so do the tasks that are done by them or "with" them.
+func _here(state: Dictionary, task: String) -> bool:
+    var item: Dictionary = spec["tasks"][task]
+    return Maps.present(state,[item.get("with",item["actor"])]).size() == 1
+
+func required(state: Dictionary) -> Array:
+    return spec["required"].filter(func(task): return _here(state,task))
+
+func _mine(state: Dictionary, id: String) -> bool:
+    return (id in spec["units"] or id in Maps.REINFORCEMENT_IDS) and not id in spec["opponents"] and Maps.present(state,[id]).size() == 1
+
 func unit(state: Dictionary, id: String) -> Dictionary:
     return Field.unit(state["field"],id)
 
+# The definitions name places of the first edition; see CampaignMaps.
 func present(state: Dictionary, id: String, cell: Vector2i, radius := 0) -> bool:
     var actor := unit(state,id)
-    return actor.get("hp",0) > 0 and Field.distance(actor["pos"],cell) <= radius
+    return actor.get("hp",0) > 0 and Field.distance(actor["pos"],Maps.at(state,cell)) <= radius
 
 func reachable(state: Dictionary, id: String) -> Dictionary:
-    if state.get("status") != "active" or choice_pending(state) or not id in spec["units"] or id in spec["opponents"] or id in spec.get("stationary",[]):
+    if state.get("status") != "active" or choice_pending(state) or not _mine(state,id) or id in spec.get("stationary",[]):
         return {}
     var field: Dictionary = state["field"]
     var moves := Field.reachable(field,id,0,field["terrain"])
@@ -98,13 +116,13 @@ func _move(state: Dictionary, order: String, parts: PackedStringArray) -> bool:
 
 func _available(state: Dictionary, task: String) -> bool:
     var item: Dictionary = spec["tasks"][task]
-    if task in state["done"] or not _met(state,item.get("after",[])):
+    if task in state["done"] or not _here(state,task) or not _met(state,item.get("after",[])):
         return false
     if item.has("opening") and state["context"] != item["opening"]:
         return false
     if item.has("route") and state["decision"] != item["route"]:
         return false
-    if item.get("hidden",false) and not Visibility.explored_cells(state["field"],0).has(item["cell"]):
+    if item.get("hidden",false) and not Visibility.explored_cells(state["field"],0).has(Maps.at(state,item["cell"])):
         return false
     return true
 
@@ -113,13 +131,13 @@ func markers(state: Dictionary) -> Dictionary:
     for task in spec["tasks"]:
         if _available(state,task):
             var item: Dictionary = spec["tasks"][task]
-            shown[item["cell"]] = item["label"]
+            shown[Maps.at(state,item["cell"])] = item["label"]
     return shown
 
 func support(state: Dictionary, selected: String, cell: Vector2i) -> String:
     for task in spec["tasks"]:
         var item: Dictionary = spec["tasks"][task]
-        if item["cell"] == cell and item["actor"] == selected and _available(state,task):
+        if Maps.at(state,item["cell"]) == cell and item["actor"] == selected and _available(state,task):
             return "task:"+task
     return ""
 
@@ -148,22 +166,22 @@ func _round(state: Dictionary) -> void:
     var field: Dictionary = Logistics.apply_turn_upkeep(state["field"])
     state["field"] = field
     field["units"] = Turns.begin_turn(field["units"],1)
-    for id in spec["opponents"]:
+    for id in Maps.present(state,spec["opponents"]):
         var plan: Dictionary = spec["opponents"][id]
         if state["turn"] < plan.get("from",1) or unit(state,id)["hp"] <= 0:
             continue
         if plan.has("halt") and plan["halt"].call(self,state):
             continue
         if plan.has("goal"):
-            Field.approach(field,id,1,plan["goal"])
-        for target in plan["targets"]:
+            Field.approach(field,id,1,Maps.at(state,plan["goal"]))
+        for target in Field.targets(field,id,plan["targets"]):
             if Visibility.is_unit_visible(field,1,target) and Field.fire(field,id,target,1):
                 break
     field["units"] = Turns.begin_turn(field["units"],0)
     if spec.has("round"):
         spec["round"].call(self,state)
     if state["status"] == "active":
-        if state["turn"] >= spec["limit"]:
+        if state["turn"] >= Level.limit(state,spec["limit"],CHAPTER):
             lose(state,"deadline")
         else:
             state["turn"] += 1
@@ -188,7 +206,7 @@ func _execute(state: Dictionary, order: String) -> bool:
         return _move(state,order,parts)
     elif parts.size() == 2 and parts[0] == "task":
         return _perform(state,parts[1])
-    elif parts.size() == 3 and parts[0] == "attack" and parts[1] in spec["units"] and parts[2] in spec["opponents"]:
+    elif parts.size() == 3 and parts[0] == "attack" and _mine(state,parts[1]) and parts[2] in Maps.present(state,spec["opponents"]):
         if not Visibility.is_unit_visible(state["field"],0,parts[2]):
             return false
         if spec.has("restrict") and not spec["restrict"].call(self,state,parts[1],parts[2]):
@@ -212,7 +230,7 @@ func act(state: Dictionary, order: String) -> Dictionary:
             if unit(next,id)["hp"] <= 0:
                 lose(next,"team")
                 break
-    if next["status"] == "active" and not choice_pending(next) and _met(next,spec["required"]):
+    if next["status"] == "active" and not choice_pending(next) and _met(next,required(next)):
         if not spec.has("victory") or spec["victory"].call(self,next):
             next["status"] = "won"
     next["history"].append(order)
@@ -220,10 +238,10 @@ func act(state: Dictionary, order: String) -> Dictionary:
 
 func progress_text(state: Dictionary) -> String:
     var pending := PackedStringArray()
-    for task in spec["required"]:
+    for task in required(state):
         if not task in state["done"]:
             pending.append(spec["tasks"][task]["label"])
-    var line := "Ronda %d/%d · %s" % [state["turn"],spec["limit"],", ".join(pending)]
+    var line := "Ronda %d/%d · %s" % [state["turn"],Level.limit(state,spec["limit"],CHAPTER),", ".join(pending)]
     if spec.has("progress"):
         line += "\n"+str(spec["progress"].call(self,state))
     return line

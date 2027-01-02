@@ -146,6 +146,35 @@ Compatibilidad: el estado `control` sólo aparece opcionalmente en partidas nuev
 ## 2026-11-12 — Iniciativa con evidencia, sin compensación opaca
 En ocho partidas modernas IA×IA idénticas salvo iniciativa, el primer jugador ganó 8/8 incluso después de eliminar el sesgo de color. La variante de 150/300/600 créditos extras al segundo en pruebas puras NO cambió las victorias. Elevar la meta de 5 a 12/15 relés redujo a 6/2 pero con mucha mayor duración. Probar control sostenido de relés (#130) retrasó la puntuación sin reducir el sesgo: 8/8 y 64 fases agregadas frente a 48; PR descartada, sin alterar el motor. Decisión: **no imponer ayudas económicas ocultas ni alargar artificialmente partidas**. Implementar explícitamente inicio Rojo/Azul en la configuración (#131) para revancha alternando iniciativas, mientras las pruebas futuras abordan la justicia de formato ida/vuelta y el contrajuego. El selector no es una garantía de equilibrio dentro de un encuentro. Conservar balance de las ocho facciones v0.1 hasta muestras más representativas y QA físico.
 
+## 2026-12-24 — Evolución y poderes en el juego principal; infantería reducida (decisión del usuario)
+- La economía por niveles, la evolución de unidades y los poderes de facción pasan a estar activos por defecto en toda la escaramuza. Queda sin efecto la espera anterior sobre las mejoras.
+- La infantería se reduce a la normal, el Baluarte («el valuable», según la lectura del agente, por confirmar) y las unidades especializadas aprobadas en docs/INFANTRY_APPROVED_SIX_CAMPS.md, todas solo desde el cuartel.
+- La unidad de suministros se produce con los vehículos terrestres.
+- Aplicado por el agente (valores de prueba, pendientes de equilibrio): comando 400 créditos, francotirador 350, médico 250, logístico 200. Rastreador, Asaltante y Rompedor dejan de venderse con la economía moderna, pero conservan su identificador para las partidas guardadas, la historia y las reglas clásicas. El Baluarte no captura.
+- Los cuatro campamentos se construyen en toda partida con economía moderna salvo en el todos contra todos. Costes y efectos en docs/INFANTRY_APPROVED_SIX_CAMPS.md.
+- Modo Online (petición de Edwin de concluirlo): el agente aplica primero un duelo por Wi-Fi sin servidor ni coste. Añade al APK el permiso android.permission.INTERNET, que Android exige también en la red local. Detalle en docs/ONLINE_WIFI_43.md. El juego por internet espera su decisión sobre alojamiento y cuentas.
+
+## 2026-12-24 — Dificultad, final abierto y forma de vender el juego (decisión del usuario)
+- **Dificultad.** Edwin pidió poder elegir el nivel de la IA en el juego. Son los cuatro niveles previstos: Recluta, Soldado, Veterano y Estratega, con una sola preferencia para todos los modos. Aplicado por el agente: en la historia el nivel cambia las rondas y el ataque del rival, y se dice antes de empezar. Valores y medidas en docs/DIFICULTAD_43.md.
+- **Anuncios.** Vídeos al terminar cada escaramuza y cada 2 o 3 misiones de la historia.
+- **Versión sin anuncios.** Se vende en la página propia.
+- **Segunda parte.** Los capítulos siguientes se venderán aparte. El final del capítulo 50 debe dejar con muchas ganas de comprarlos: ver el apartado 5.1 de CAMPAIGN_STORY_50.md. Falta que Edwin apruebe ese final y elija qué es Nudo Ocho.
+- **Límites.** Ningún anuncio durante una batalla ni al empezar una misión. No se ha creado ninguna cuenta, ni se ha añadido una red de anuncios, ni se ha comprado nada. Reglas de Google consultadas y pasos pendientes en docs/VENTA_43.md.
+
+## 2026-12-25 — Pausas para vídeos y tres misiones demasiado cortas (aplicado por el agente)
+- **Pausas preparadas, sin anuncios.** `AdBreak.gd` marca el momento: después de leer los resultados y al llegar a la pantalla siguiente. Sin el complemento de anuncios no hace nada. Tras el final del capítulo 50 no hay vídeo. En la historia va cada 3 misiones; Edwin puede cambiarlo a 2.
+- **C11, C18 y C41** se podían ganar en el primer turno. Tienen una edición nueva con más pasos. Las partidas empezadas conservan la suya (`CampaignMaps.reinforced`).
+- C22, C29, C31, C38, C42 y C47 también pueden ser breves y se quedan como están: exigen decidir bajo presión. Falta que una persona pruebe C25, C27, C28 y C44, las más difíciles para el jugador simulado.
+
+## 2026-12-25 — Cinco ranuras de guardado (aplicado por el agente)
+- **Una automática y cinco a mano** para las batallas fuera de la historia. Antes había una de cada. La historia sigue guardándose sola, capítulo a capítulo.
+- Guardar con un toque nunca reemplaza otra batalla y reemplazar siempre se pregunta. Las partidas por Wi-Fi siguen sin guardarse.
+
+## 2026-12-25 — Copia del progreso entre teléfonos (aplicado por el agente)
+- **El progreso se lleva en un texto** que el jugador copia y pega. Se descartó pedir una cuenta, permisos de archivos o un servidor.
+- Sirve también para pasar de la versión con anuncios a otra sin ellos. El juego no menciona ninguna compra: Google Play no permite enviar desde la aplicación a pagar fuera.
+- No borra nada, se elige por partes y se puede deshacer.
+
 ## 2026-11-19 — Edificios consolidados y abastecimiento de campaña (decisión del usuario)
 Se evita multiplicar instalaciones que duplican funciones. **La Base Naval absorbe las funciones previstas del astillero**; la Base Aérea puede albergar los drones, y el Cuartel General conserva las funciones de mando. No crear edificios permanentes redundantes de astillero, centro de mando, centro de drones, centro de artillería o almacén logístico. **Se aprueba modelar un único edificio terrestre nuevo, el Taller de Blindados**, para vehículos blindados/pesados, separado del Cuartel de Infantería.
 

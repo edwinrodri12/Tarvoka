@@ -1,5 +1,6 @@
 extends RefCounted
 class_name TarvokaBattleVFX
+const Language = preload("res://scripts/lang/Language.gd")
 
 # Pure, non-authoritative rendering helpers. Grid movement, weapons and death
 # are decided by BattleSession; these functions never produce combat effects.
@@ -58,8 +59,8 @@ static func damage_labels(effect: Dictionary) -> Dictionary:
     var counter: int = maxi(0,int(effect.get("counter_damage",0)))
     var origin: Vector2i = effect.get("origin",Vector2i(-1,-1))
     return {
-        "target": ("-%d PV CAMP." % damage if damage>0 else "CAMP. SIN DAÑO") if bool(effect.get("structure",false)) else ("-%d HP" % damage if damage > 0 else "SIN DAÑO"),
-        "counter": "-%d HP" % counter if counter > 0 and origin.x >= 0 else "",
+        "target": ("-%d PV CAMP." % damage if damage>0 else "CAMP. SIN DAÑO") if bool(effect.get("structure",false)) else ("-%d PV" % damage if damage > 0 else "SIN DAÑO"),
+        "counter": "-%d PV" % counter if counter > 0 and origin.x >= 0 else "",
         "destroyed": bool(effect.get("destroyed",false))
     }
 
@@ -67,6 +68,7 @@ static func _damage_badge(canvas: CanvasItem, center: Vector2, label: String,
         tint: Color, scale: float, progress: float, battery_saver: bool) -> void:
     if label.is_empty() or scale < 11.0:
         return
+    label = Language.say(label)
     # Readable at 960x540, but no giant labels at high camera zoom.
     var font_size: int = clampi(int(scale*0.25),11,23)
     var font: Font = ThemeDB.fallback_font

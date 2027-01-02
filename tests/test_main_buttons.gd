@@ -28,7 +28,7 @@ func _run() -> void:
         var button: Button = child as Button
         controls[button.text] = button
     assert(controls.size() >= 5) # Includes ConfirmationDialog internal buttons
-    assert(controls.has("Cancelar seleccion"))
+    assert(controls.has("Cancelar selección"))
     assert(controls.has("Nueva partida"))
     assert(controls.has("Terminar turno"))
     assert(controls.has("Guardar partida"))
@@ -39,11 +39,11 @@ func _run() -> void:
     var original: Dictionary = board.state.duplicate(true)
     main._process(0.0)
     assert(not controls["Terminar turno"].disabled)
-    assert(controls["Cancelar seleccion"].disabled)
+    assert(controls["Cancelar selección"].disabled)
     board.selected_id = "A"
     main._process(0.0)
-    assert(not controls["Cancelar seleccion"].disabled)
-    controls["Cancelar seleccion"].pressed.emit()
+    assert(not controls["Cancelar selección"].disabled)
+    controls["Cancelar selección"].pressed.emit()
     assert(board.selected_id == "")
     assert(board.state == original)
     controls["Terminar turno"].pressed.emit()
@@ -72,7 +72,11 @@ func _run() -> void:
     var dialog: ConfirmationDialog = main.get("new_game_dialog")
     assert(dialog != null)
     dialog.confirmed.emit()
-    assert(board.state["units"][0]["pos"] == Vector2i(1, 2))
+    # A new match always starts with the complete army on its own places.
+    assert(board.modern_roster)
+    var fresh: Array = preload("res://scripts/core/UnitRoles.gd").modern_armies(false)
+    assert(board.state["units"].size() == fresh.size())
+    assert(board.state["units"][0]["pos"] != Vector2i(0, 0))
     assert(board.state["faction"] == 0)
     assert(board.state["winner"] == -1)
     board.state["winner"] = 0

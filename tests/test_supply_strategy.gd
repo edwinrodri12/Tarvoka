@@ -15,6 +15,8 @@ func _initialize() -> void:
     var tank: Dictionary = Roles.make_unit("T",0,Vector2i(1,1),"tank")
     var enemy: Dictionary = Roles.make_unit("E",1,Vector2i(9,7),"line")
     var state: Dictionary = Session.start([tank,enemy],Scenarios.terrain(0),0,false,false,true,true)
+    # The truck leaves the workshop at (0,1): keep the tank a short trip away.
+    state["units"][0]["pos"] = Vector2i(1,3)
     state["units"][0]["fuel"] = 0
     state["units"][0]["ammo"] = 0
     var before: Dictionary = state.duplicate(true)
@@ -42,14 +44,13 @@ func _initialize() -> void:
     var dispatch: Dictionary = AI.step(return_state)
     assert(dispatch["valid"] and dispatch["action"] == "move" and dispatch["reason"] == "field_supply")
     assert(dispatch["unit_id"] == str(built["units"].back()["id"]))
-    # Two adjacent staging cells are equally close to the original
-    # factory (0,3): (0,1) and (1,2), both two plain movement points.
-    # The explicit Y-first tie now selects (0,1), not direction order.
-    assert(dispatch["destination"] == Vector2i(0,1))
+    # Two staging cells are equally close to the workshop (0,1): (1,2) and
+    # (0,3), both two plain movement points. The Y-first tie selects (1,2).
+    assert(dispatch["destination"] == Vector2i(1,2))
     var planned: Dictionary = Navigation.plan_truck_delivery(return_state,Visibility.observed_state(return_state,0),return_state["units"].back())
-    assert(planned["valid"] and planned["destination"] == Vector2i(0,1))
+    assert(planned["valid"] and planned["destination"] == Vector2i(1,2))
     assert(planned["recipient_id"] == "T" and planned["total_cost"] == 2 and planned["remaining_cost"] == 0)
-    var replay: Dictionary = Session.move(return_state,dispatch["unit_id"],Vector2i(0,1))
+    var replay: Dictionary = Session.move(return_state,dispatch["unit_id"],Vector2i(1,2))
     assert(replay["valid"] and replay["state"] == dispatch["state"])
     # Session exposes persistent state, not the internal MoveActions cost.
     assert(return_state["units"].back()["fuel"]-replay["state"]["units"].back()["fuel"] == 2)
@@ -124,7 +125,7 @@ func _check_integrated_supply_cycle() -> void:
         for side in [0,1]:
             var edge: int = 0 if side == 0 else dims.x-1
             var forward := Vector2i.RIGHT if side == 0 else Vector2i.LEFT
-            var factory := Vector2i(edge,Scenarios.scale_y(3,dims))
+            var factory := Vector2i(edge,Scenarios.scale_y(1,dims)) # Workshop of the land vehicles.
             var staging: Vector2i = factory+forward
             for fog in [false,true]:
                 for weather in ["clear","snow"]:
@@ -569,7 +570,7 @@ func _check_expendable_reserve() -> void:
                             state["units"][0]["ammo"] = 0
                         if mode in ["fuel","both"]:
                             state["units"][0]["fuel"] = 0
-                        var budget: int = Economy.cost("scout")
+                        var budget: int = Economy.cost("line")
                         state["economy"]["credits"][side] = budget
                         state = _supply_roundtrip(state)
                         var frozen: Dictionary = state.duplicate(true)
@@ -579,7 +580,7 @@ func _check_expendable_reserve() -> void:
                         assert(report["reserve"] == 0 and not report["need_truck"])
                         assert(report["friendly_combat"] == 1 and report["ready_combat"] == 0)
                         assert(not Strategy.best_resupply(state,known,side)["valid"])
-                        assert(Strategy.can_spend_on_recruitment(state,side,"scout",budget,report))
+                        assert(Strategy.can_spend_on_recruitment(state,side,"line",budget,report))
                         assert(state == frozen)
                         # Force the real AI onto recruitment after its combat
                         # unit has already spent its action this phase.
@@ -588,7 +589,7 @@ func _check_expendable_reserve() -> void:
                         acted["units"][0]["moved"] = true
                         var untouched: Dictionary = acted.duplicate(true)
                         var action: Dictionary = AI.step(acted)
-                        assert(action.get("valid",false) and action.get("action") == "produce" and action.get("role") == "scout",str([dims,side,role,fog,mode,action]))
+                        assert(action.get("valid",false) and action.get("action") == "produce" and action.get("role") == "line",str([dims,side,role,fog,mode,action]))
                         assert(action["cost"] == budget and action["state"]["economy"]["credits"][side] == 0)
                         assert(acted == untouched)
                         var produced: Dictionary = _supply_roundtrip(action["state"])
@@ -606,7 +607,7 @@ func _check_expendable_reserve() -> void:
                         var mixed_report: Dictionary = Strategy.assess(Visibility.observed_state(mixed,side),side)
                         assert(mixed_report["ground_critical"] == 1 and mixed_report["air_sea_critical"] == 0)
                         assert(mixed_report["reserve"] == Strategy.REARM_RESERVE and mixed_report["need_truck"])
-                        assert(not Strategy.can_spend_on_recruitment(mixed,side,"scout",budget,mixed_report))
+                        assert(not Strategy.can_spend_on_recruitment(mixed,side,"line",budget,mixed_report))
                         checked += 1
     assert(checked == 144)
     print("PASS expendable AI reserve: 144 legal purchases, no fictitious refill reserve, real shortages preserved")

@@ -72,7 +72,7 @@ func _run() -> void:
     assert(main_menu.primary_buttons.has("Modo historia"))
     assert(main_menu.primary_buttons.has("Escaramuza"))
     assert(main_menu.primary_buttons.has("Multijugador"))
-    assert(main_menu.primary_buttons["Multijugador"].disabled)
+    assert(not main_menu.primary_buttons["Multijugador"].disabled)
     assert(main_menu.primary_buttons["Continuar"].has_theme_stylebox_override("normal"))
     assert(main_menu.home_scroll.custom_minimum_size.x >= 300)
     screen._show_home_menu()

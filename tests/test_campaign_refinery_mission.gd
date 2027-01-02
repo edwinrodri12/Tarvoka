@@ -1,5 +1,9 @@
 extends SceneTree
 
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
+
 const Refinery = preload("res://scripts/core/CampaignRefineryMission.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 
@@ -12,6 +16,7 @@ func _apply(state: Dictionary, orders: Array) -> Dictionary:
     return state
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     var fresh: Dictionary = Refinery.start()
     assert(not Refinery.act(fresh,"aa:R")["valid"])
     assert(not Refinery.act(fresh,"supply:N1")["valid"])

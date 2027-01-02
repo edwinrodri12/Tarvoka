@@ -46,6 +46,9 @@ jobs:
           # APIs with new UnitModels3D.gd as the old CI workflow did.
           cp -a a01-head/scripts/. scripts/
           cp -a a01-head/scenes/. scenes/
+          # The scripts of the ground preload their own shaders.
+          mkdir -p assets/shaders
+          cp -a a01-head/assets/shaders/. assets/shaders/
           rm -rf tests
           mkdir -p tests
           cp a01-head/tests/test_attack_helicopter_v9_studio.gd tests/

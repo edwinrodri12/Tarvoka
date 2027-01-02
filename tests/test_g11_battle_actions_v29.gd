@@ -19,6 +19,7 @@ func _find(parent: Node3D,name: String) -> Node3D:
     return parent.find_child(name,true,false) as Node3D
 
 func _initialize() -> void:
+    preload("res://tests/reduced_models.gd").units()
     call_deferred("_run")
 
 func _run() -> void:

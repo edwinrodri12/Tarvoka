@@ -421,9 +421,7 @@ func _run() -> void:
         receipt_file.close()
     # Art-only variants must never enter the tactical roster.
     for role in ["infantry_urban","infantry_defense",
-            "infantry_antitank","infantry_engineer",
-            "infantry_sniper","infantry_logistic","infantry_medic",
-            "infantry_commando"]:
+            "infantry_antitank","infantry_engineer"]:
         check(not Arsenal.valid(role),"no accidental battle-role unlock "+role)
     if failed>0:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)

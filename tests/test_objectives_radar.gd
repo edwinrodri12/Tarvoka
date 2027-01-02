@@ -45,7 +45,7 @@ func _run() -> void:
     assert(int(radar["owned_cities"]) == 1)
     assert(int(radar["alert_count"]) == 1)
     assert(radar["alerts"][0]["id"] == "T")
-    assert(str(radar["alerts"][0]["status"]).contains("MUNICION AGOTADA"))
+    assert(str(radar["alerts"][0]["status"]).contains("MUNICIÓN AGOTADA"))
     assert(str(radar["alerts"][0]["status"]).contains("SIN COMBUSTIBLE"))
     assert(not str(radar).contains("X · "))
     assert(battle == initial)
@@ -200,7 +200,7 @@ func _check_public_radar_authority() -> void:
         own["hp"] = 2
         var base: Dictionary = Session.start([own,Roles.make_unit("X",1-side,Vector2i(8,5),"line")],Scenarios.terrain(0),side,false,true,true,false)
         var normal: Dictionary = Radar.build(base,side)
-        assert(normal["valid"] and normal["summary"].begins_with("1 unidades"))
+        assert(normal["valid"] and normal["summary"].begins_with("Unidades: 1 ·"))
         assert(normal["alert_count"] == 1 and normal["income"] == Economy.income_for(base["economy"],side))
         var rows_only: Dictionary = base.duplicate(true)
         rows_only.erase("economy")
@@ -215,7 +215,7 @@ func _check_public_radar_authority() -> void:
                 state["units"][0][field] = value
                 var frozen: Dictionary = state.duplicate(true)
                 var report: Dictionary = Radar.build(state,side)
-                assert(report["valid"] and report["summary"].begins_with("0 unidades"))
+                assert(report["valid"] and report["summary"].begins_with("Unidades: 0 ·"))
                 assert(report["alerts"].is_empty() and report["alert_count"] == 0 and state == frozen)
                 row_cases += 1
         for value in [null,"2500",2500.0,true,-1,{}]:
@@ -223,7 +223,7 @@ func _check_public_radar_authority() -> void:
             state["economy"]["credits"][side] = value
             var frozen: Dictionary = state.duplicate(true)
             var report: Dictionary = Radar.build(state,side)
-            assert(report["summary"].contains("— créditos") and report["income"] == normal["income"])
+            assert(report["summary"].contains("Créditos: — ·") and report["income"] == normal["income"])
             assert(state == frozen)
             ledger_cases += 1
         for field in ["score","target"]:
@@ -425,7 +425,7 @@ func _check_radar_army_identity() -> void:
             base["units"][0]["hp"] = 2
             base["units"][1]["hp"] = 3
             var normal: Dictionary = Radar.build(base,side)
-            assert(normal["summary"].begins_with("2 unidades"))
+            assert(normal["summary"].begins_with("Unidades: 2 ·"))
             assert(normal["alert_count"] == 2)
             for mode in range(4):
                 var state: Dictionary = base.duplicate(true)
@@ -443,7 +443,7 @@ func _check_radar_army_identity() -> void:
                 var result: Dictionary = Radar.build(state,side)
                 var alerts: Dictionary = Alerts.build(state,side)
                 var nav: Dictionary = Navigation.queues(state,side)
-                assert(result["summary"].begins_with("1 unidades") and result["alert_count"] == 1)
+                assert(result["summary"].begins_with("Unidades: 1 ·") and result["alert_count"] == 1)
                 assert(result["alerts"][0]["id"] == "B")
                 assert(alerts["urgent"] == 1 and alerts["markers"][0]["id"] == "B")
                 assert(nav["attention"].size() == 1 and nav["attention"][0]["id"] == "B")

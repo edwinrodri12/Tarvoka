@@ -1,5 +1,9 @@
 extends SceneTree
 
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
+
 const Valley = preload("res://scripts/core/CampaignValleyMission.gd")
 const DEFENSE := ["move:V:4:5","end","attack:V:S","end","attack:V:S","attack:G1:N","end",
     "attack:G1:N","end","attack:G2:P","end","end"]
@@ -13,6 +17,7 @@ func _apply(state: Dictionary, orders: Array) -> Dictionary:
     return state
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     var bridge: Dictionary = Valley.begin(true)
     var ford: Dictionary = Valley.begin(false)
     assert(bridge["reserves"] == 2 and ford["reserves"] == 0)

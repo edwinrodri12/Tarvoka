@@ -1,5 +1,9 @@
 extends SceneTree
 
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
+
 const Depot = preload("res://scripts/core/CampaignDepotMission.gd")
 const Fields = preload("res://scripts/core/CampaignGroundField.gd")
 const WITHDRAW := ["move:G:3:4","move:L:0:4","end","withdraw","end","move:R:3:3","end","end","end","move:B:3:4","end"]
@@ -15,6 +19,7 @@ func _apply(orders: Array) -> Dictionary:
     return state
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     var state: Dictionary = Depot.start()
     var area: Dictionary = Depot.range_overlay(state,Depot.LAUNCHER,Vector2i(-1,-1))
     assert(area.has(Vector2i(4,4)) and not area.has(Vector2i(3,4)))

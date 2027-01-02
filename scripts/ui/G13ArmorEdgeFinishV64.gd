@@ -57,7 +57,7 @@ static func _faceted_mesh(original:ArrayMesh,old_front:float,
 
 static func _coat(before:StandardMaterial3D,
         part:String)->StandardMaterial3D:
-    var after:=before.duplicate(true) as StandardMaterial3D
+    var after:=before.duplicate() as StandardMaterial3D
     if part==BODY or part==HATCH:
         after.vertex_color_use_as_albedo=true
         after.metallic=0.60 if part==BODY else 0.55

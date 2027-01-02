@@ -154,7 +154,7 @@ static func _open_spoke_mesh(high:bool)->ArrayMesh:
     return result
 
 static func _hub_coat(original:StandardMaterial3D)->StandardMaterial3D:
-    var material:=original.duplicate(true) as StandardMaterial3D
+    var material:=original.duplicate() as StandardMaterial3D
     material.albedo_color=Color.WHITE
     material.vertex_color_use_as_albedo=true
     material.metallic=0.77
@@ -166,7 +166,7 @@ static func _hub_coat(original:StandardMaterial3D)->StandardMaterial3D:
     return material
 
 static func _ring_coat(original:StandardMaterial3D)->StandardMaterial3D:
-    var material:=original.duplicate(true) as StandardMaterial3D
+    var material:=original.duplicate() as StandardMaterial3D
     # Preserve the exact live faction's PBR hue and albedo on wheel
     # recognition bands; only the light response becomes machined metal.
     material.metallic=0.57
@@ -243,7 +243,7 @@ static func apply(model:Node3D)->bool:
         elif key==RING:
             new[key]=_ring_coat(material)
         elif key==OUTER:
-            var outer:=material.duplicate(true) as StandardMaterial3D
+            var outer:=material.duplicate() as StandardMaterial3D
             outer.roughness=0.42
             outer.metallic=0.69
             new[key]=outer

@@ -21,6 +21,7 @@ func _find(model: Node3D,part: String) -> MeshInstance3D:
     return model.find_child(part,true,false) as MeshInstance3D
 
 func _initialize() -> void:
+    preload("res://tests/reduced_models.gd").units()
     call_deferred("_run")
 
 func _run() -> void:

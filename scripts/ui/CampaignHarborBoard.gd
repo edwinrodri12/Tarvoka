@@ -2,14 +2,17 @@ extends "res://scripts/ui/CampaignReconBoard.gd"
 
 const Harbor = preload("res://scripts/core/CampaignHarborMission.gd")
 
+func _chapter() -> String:
+    return "C07"
+
 func _native_configuration() -> Dictionary:
     var labels: Dictionary = {}
-    for cell in Harbor.COURSE:
+    for cell in Maps.at(view,Harbor.COURSE):
         _append_label(labels,cell,"·")
-    _append_label(labels,Harbor.PORT,"MUELLE")
-    _append_label(labels,Harbor.BREACH,"PASO")
+    _append_label(labels,Maps.at(view,Harbor.PORT),"MUELLE")
+    _append_label(labels,Maps.at(view,Harbor.BREACH),"PASO")
     var convoy: Vector2i = Harbor.convoy_cell(view)
-    if convoy!=Harbor.PORT:
+    if convoy!=Maps.at(view,Harbor.PORT):
         _append_label(labels,convoy,"CARGA" if not view["inspector"].is_empty() else "?")
     var field: Dictionary = view["field"].duplicate(true)
     if not view.get("confirmed",false):
@@ -39,12 +42,12 @@ func _draw() -> void:
                 draw_rect(tile,Color("#6CBFFA"),false,1.5)
             if cell == pending:
                 draw_rect(tile.grow(-2),Chrome.GOLD,false,3.0)
-    for cell in Harbor.COURSE:
+    for cell in Maps.at(view,Harbor.COURSE):
         draw_circle(_center(cell),maxf(2,tile_size*0.06),Color("#89DECF"))
-    _marker(Harbor.PORT,"MUELLE",Color("#89DECF"),tile_size,font_size)
-    _marker(Harbor.BREACH,"PASO",Chrome.GOLD,tile_size,font_size)
+    _marker(Maps.at(view,Harbor.PORT),"MUELLE",Color("#89DECF"),tile_size,font_size)
+    _marker(Maps.at(view,Harbor.BREACH),"PASO",Chrome.GOLD,tile_size,font_size)
     var convoy: Vector2i = Harbor.convoy_cell(view)
-    if convoy != Harbor.PORT:
+    if convoy != Maps.at(view,Harbor.PORT):
         _marker(convoy,"CARGA" if not view["inspector"].is_empty() else "?",Color("#D8F4EC"),tile_size,font_size)
     for unit in view["field"]["units"]:
         if unit["hp"] <= 0:

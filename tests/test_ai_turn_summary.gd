@@ -31,7 +31,7 @@ func _run() -> void:
     units[3]["hp"] = 0
     board.state = Session.start(units, board.state["terrain"])
     board.finish_turn()
-    assert(board.last_enemy_turn_report.contains("1 ataques"))
+    assert(board.last_enemy_turn_report.contains("ataques 1."))
     assert(int(board.state["faction"]) == 0 or int(board.state["winner"]) != -1)
 
     # Loading a human turn cannot display a stale AI report.

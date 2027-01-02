@@ -1,5 +1,9 @@
 extends SceneTree
 
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
+
 const Mission = preload("res://scripts/core/CampaignMissingConvoyMission.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const WINNING := [
@@ -13,6 +17,7 @@ const WINNING := [
 ]
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     var state := Mission.start()
     var initial_view := Mission.observed(state)
     assert(initial_view["field"]["units"].size() == 3)

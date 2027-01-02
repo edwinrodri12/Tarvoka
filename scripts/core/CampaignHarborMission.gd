@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
 const Combat = preload("res://scripts/core/BattleActions.gd")
@@ -7,10 +8,12 @@ const Turns = preload("res://scripts/core/Turns.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
+const Tape = preload("res://scripts/core/ActionTape.gd")
 
 const CHAPTER := "C07"
 const PORT := Vector2i(1,4)
 const BREACH := Vector2i(2,3)
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const LIMIT := 12
 const PATROLS := ["P1","P2"]
 const CUTTER := "C"
@@ -46,7 +49,10 @@ static func terrain() -> Array:
         ["mountain","plain","plain","water","water","water","water","water","water","water"]
     ]
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var units: Array = Logistics.equip_army([
         Roles.make_unit(PATROLS[0],0,Vector2i(2,2),"patrol"),
         Roles.make_unit(PATROLS[1],0,Vector2i(3,5),"patrol"),
@@ -69,7 +75,7 @@ static func _unit(state: Dictionary, id: String) -> Dictionary:
     return {}
 
 static func convoy_cell(state: Dictionary) -> Vector2i:
-    return COURSE[state["convoy_step"]]
+    return Maps.at(state,COURSE)[state["convoy_step"]]
 
 static func _navigation_terrain(state: Dictionary) -> Array:
     var map: Array = state["field"]["terrain"].duplicate(true)
@@ -148,6 +154,8 @@ static func _act_at_contact(state: Dictionary, id: String, contact: String) -> b
                 Rules.map_size(state["field"]["terrain"]),state["field"]["terrain"])
             if not action["valid"]:
                 return false
+            if Tape.listening():
+                Tape.fired(state["field"]["units"],action,id,CUTTER)
             state["field"]["units"] = action["units"]
             if _unit(state,CUTTER)["hp"] <= 0:
                 state["neutralized"] = "disabled"
@@ -160,9 +168,9 @@ static func _end_round(state: Dictionary) -> void:
     field["units"] = Turns.begin_turn(field["units"],1)
     var cutter: Dictionary = _unit(state,CUTTER)
     if cutter["hp"] > 0:
-        var next_index: int = CUTTER_COURSE.find(cutter["pos"])+1
+        var next_index: int = Maps.at(state,CUTTER_COURSE).find(cutter["pos"])+1
         if next_index < CUTTER_COURSE.size():
-            var moved: Dictionary = Move.move(field["units"],CUTTER,CUTTER_COURSE[next_index],1,_navigation_terrain(state))
+            var moved: Dictionary = Move.move(field["units"],CUTTER,Maps.at(state,CUTTER_COURSE)[next_index],1,_navigation_terrain(state))
             if moved["valid"]:
                 field["units"] = moved["units"]
         for id in PATROLS:
@@ -171,12 +179,14 @@ static func _end_round(state: Dictionary) -> void:
             var action: Dictionary = Combat.attack(field["units"],CUTTER,id,1,state["confirmed"],
                 Rules.map_size(field["terrain"]),field["terrain"])
             if action["valid"]:
+                if Tape.listening():
+                    Tape.fired(field["units"],action,CUTTER,id)
                 field["units"] = action["units"]
                 if _unit(state,CUTTER)["hp"] <= 0:
                     state["neutralized"] = "disabled"
                     _event(state,"disabled")
                 break
-    if _unit(state,CUTTER)["hp"] > 0 and _unit(state,CUTTER)["pos"] == BREACH:
+    if _unit(state,CUTTER)["hp"] > 0 and _unit(state,CUTTER)["pos"] == Maps.at(state,BREACH):
         state["failure"] = "port"
     else:
         _advance_relief(state)
@@ -189,7 +199,7 @@ static func _advance_relief(state: Dictionary) -> void:
     var origin := convoy_cell(state)
     for _step in range(2 if escorted else 1):
         var next_index: int = state["convoy_step"]+1
-        var target: Vector2i = COURSE[next_index]
+        var target: Vector2i = Maps.at(state,COURSE)[next_index]
         var covered := false
         for id in PATROLS:
             var patrol: Dictionary = _unit(state,id)
@@ -213,7 +223,7 @@ static func _resolve(state: Dictionary, ended: bool) -> void:
     elif not state["neutralized"].is_empty() and state["confirmed"] and state["convoy_step"] == COURSE.size()-1:
         state["status"] = "won"
         _event(state,"win")
-    elif ended and state["turn"] == LIMIT:
+    elif ended and state["turn"] == Level.limit(state,LIMIT,CHAPTER):
         state["status"] = "lost"
         state["failure"] = "deadline"
     elif ended:

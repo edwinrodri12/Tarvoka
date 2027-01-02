@@ -4,6 +4,7 @@ class_name TarvokaG11GeometryV4
 # G11 sculpt V4: true recessed 12-tube geometry, hydraulic elevation arms
 # and mechanical rear service details. Studio only, visual-only.
 # Tubes are open annular meshes, not colored disks over capped cylinders.
+const FinishV2 = preload("res://scripts/ui/G11FinishV2.gd")
 const FLAG := "tarvoka_g11_geometry_v4"
 const TUBES := 12
 const ROOT := "G11_CascoRaiz"
@@ -120,8 +121,8 @@ static func _place_rod(rod: MeshInstance3D, from: Vector3,
 static func update_actuators(model: Node3D) -> bool:
     if model == null or not bool(model.get_meta(FLAG,false)):
         return false
-    var turret := model.find_child(TURRET,true,false) as Node3D
-    var elevation := model.find_child(ELEVATION,true,false) as Node3D
+    var turret := FinishV2.part(model,TURRET) as Node3D
+    var elevation := FinishV2.part(model,ELEVATION) as Node3D
     if turret == null or elevation == null:
         return false
     for side in [-1,1]:
@@ -129,12 +130,9 @@ static func update_actuators(model: Node3D) -> bool:
         var mount := Vector3(sign*0.49,0.18,-0.25)
         # Convert moving launcher-end joint to rotating turret coordinates.
         var tip: Vector3 = elevation.transform*Vector3(sign*0.48,-0.04,0.61)
-        var base: MeshInstance3D = turret.find_child(
-            "G11V4_CilindroHidraulico_%d" % side,true,false) as MeshInstance3D
-        var piston: MeshInstance3D = turret.find_child(
-            "G11V4_VastagoHidraulico_%d" % side,true,false) as MeshInstance3D
-        var upper: Node3D = turret.find_child(
-            "G11V4_ArticulacionAlta_%d" % side,true,false) as Node3D
+        var base: MeshInstance3D = FinishV2.part(turret,"G11V4_CilindroHidraulico_%d" % side) as MeshInstance3D
+        var piston: MeshInstance3D = FinishV2.part(turret,"G11V4_VastagoHidraulico_%d" % side) as MeshInstance3D
+        var upper: Node3D = FinishV2.part(turret,"G11V4_ArticulacionAlta_%d" % side) as Node3D
         if base == null or piston == null or upper == null:
             return false
         _place_rod(base,mount,mount.lerp(tip,0.66))

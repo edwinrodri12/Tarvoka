@@ -5,7 +5,7 @@ static func definition() -> Dictionary:
         "title":"El mapa de los ausentes","faction":3,"counterpart":"DOS REDES · DISTRIBUCIÓN ELÉCTRICA",
         "briefing":"Solar encuentra dos barrios de bandos rivales borrados del mapa de consumo. Falta potencia para mantener también el centro aéreo.",
         "objective":"Elige entre verificar las listas con U o usar su apoyo para asegurar la central. Con I restablece ambos barrios antes de la octava ronda.",
-        "optional":"Si verificas las listas, usa APOYO en CENSO antes de conectar el este. En cobertura debes neutralizar la patrulla. El A04 tiene un solo disparo.",
+        "optional":"Si verificas las listas, usa APOYO en CENSO antes de conectar el este. En cobertura debes neutralizar la patrulla. El dron de combate tiene un solo disparo.",
         "closing":closing,
         "limit":8,"map":["f.f.^...f.",".==..=....","...f...==.","==========",".f.===..f.","...f......","..==.====.","f.f..^^..f"],
         "units":{"U":["ucav",2,2,{"ammo":1,"fuel":16}],
@@ -25,8 +25,8 @@ static func definition() -> Dictionary:
             "west":"El primer distrito recupera la luz.",
             "list":"Las listas incluyen viviendas ocupadas que figuraban vacías.",
             "east":"Ambas redes reciben energía. La pista queda sin alimentación.",
-            "survey":"El A04 documentará las viviendas. Sus órdenes de ataque quedan suspendidas.",
-            "cover":"El A04 da cobertura. El registro civil queda incompleto."
+            "survey":"El dron de combate documentará las viviendas. Sus órdenes de ataque quedan suspendidas.",
+            "cover":"El dron de combate da cobertura. El registro civil queda incompleto."
         }
     }
 

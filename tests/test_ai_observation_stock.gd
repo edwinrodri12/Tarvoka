@@ -179,7 +179,7 @@ func _check_summary_viewer_privacy(terrain:Array)->void:
                 var expected:Dictionary=Hints.inspect_enemy(state,"enemy",viewer)
                 assert(expected["valid"])
                 assert(Hints.unit_summary(state,"enemy",viewer)==expected["summary"])
-                assert(Hints.unit_summary(state,"own",viewer).contains("Municion 5/5"))
+                assert(Hints.unit_summary(state,"own",viewer).contains("Munición 5/5"))
                 for spec in [["ammo",0],["ammo",[]],["fuel",0],["fuel",null],
                     ["acted",true],["moved",true],["reacted",true],["supply_used",{}]]:
                     var altered:Dictionary=state.duplicate(true)

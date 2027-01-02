@@ -31,7 +31,7 @@ func _deplete(unit: Dictionary, variant: int) -> void:
 func _quote_sweep() -> void:
     var base_checks := 0
     var truck_checks := 0
-    assert(L.CAPACITIES.size() == 32)
+    assert(L.CAPACITIES.size() == 36)
     for key in L.CAPACITIES:
         var role: String = str(key)
         var max_cost: int = L.ammo_capacity(role)*L.AMMO_PRICE + L.fuel_capacity(role)*L.FUEL_PRICE
@@ -56,7 +56,7 @@ func _quote_sweep() -> void:
                     assert(Ref._calculate_quote(unit,credits,"truck","T",stock[0],stock[1]) == L._calculate_quote(unit,credits,"truck","T",stock[0],stock[1]))
                     truck_checks += 1
             assert(unit == frozen)
-    assert(base_checks == 34960 and truck_checks == 3200)
+    assert(base_checks == 36000 and truck_checks == 3600)
     print("PASS logistics quote boundaries: %d base and %d truck comparisons" % [base_checks,truck_checks])
 
 func _fixture(terrain: Array, dims: Vector2i, role: String, domain: String, side: int, fog: bool, field: bool) -> Dictionary:
@@ -188,10 +188,10 @@ func _initialize() -> void:
                             candidate["state"]["economy"]["credits"][side] = -123
                         assert(state == frozen and old["state"]["units"][0]["probe"]["nested"] == [1,2])
                         checked += 1
-        assert(valid_before.size() == 536 and invalid_before.size() == 872)
+        assert(valid_before.size() == 616 and invalid_before.size() == 968)
         print("LOGISTICS_SNAPSHOT_AB " + JSON.stringify({"map":"%dx%d" % [dims.x,dims.y],"order":"ABBA/BAAB",
             "valid":_metrics(valid_before,valid_after),"invalid":_metrics(invalid_before,invalid_after)}))
-    assert(checked == 4224 and legal == 1608 and denied == 2616)
-    assert(authoritative == 1224 and base_services == 1152 and truck_services == 456)
+    assert(checked == 4752 and legal == 1848 and denied == 2904)
+    assert(authoritative == 1416 and base_services == 1296 and truck_services == 552)
     print("PASS logistics resupply parity: %d exact snapshots, %d legal (%d base, %d truck), %d detached denials, %d authoritative services" % [checked,legal,base_services,truck_services,denied,authoritative])
     quit(0)

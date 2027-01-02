@@ -10,6 +10,10 @@ const Ledger = preload("res://scripts/core/CampaignNarrativeLedger.gd")
 const Board = preload("res://scripts/ui/CampaignHarborBoard.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Navigation = preload("res://scripts/ui/CampaignNavigation.gd")
+const Shell = preload("res://scripts/ui/CampaignBattleShell.gd")
+const Level = preload("res://scripts/core/CampaignLevel.gd")
+const Tape = preload("res://scripts/core/ActionTape.gd")
+const TERMS := "Defiende PASO durante 12 turnos. Las patrullas tienen combustible y munición limitados."
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 
 const ACTION_LABELS := {
@@ -34,6 +38,7 @@ var pending := Vector2i(-1,-1)
 var orders: Array[String] = []
 var board: Control
 var progress: Label
+var terms_label: Label
 var dialogue: Label
 var radio_history: RadioLog
 var notice: Label
@@ -45,6 +50,7 @@ var cancel_button: Button
 var policy: HBoxContainer
 var reset_dialog: ConfirmationDialog
 var recovery_dialog: CheckpointReview
+var shell: Shell
 
 func _ready() -> void:
     theme = Chrome.create_theme()
@@ -71,7 +77,7 @@ func _ready() -> void:
     var title := _label(header,"07 · UN PUERTO CERRADO",24)
     title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-    _button(header,"VOLVER",_back)
+    var return_button := _button(header,"VOLVER",_back)
 
     var columns := HBoxContainer.new()
     columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -82,7 +88,6 @@ func _ready() -> void:
     board.size_flags_vertical = Control.SIZE_EXPAND_FILL
     columns.add_child(board)
     board.cell_pressed.connect(_cell_pressed)
-    _button(header,"3D / 2D",board.toggle_native_view)
 
     var sidebar := PanelContainer.new()
     sidebar.custom_minimum_size.x = 320
@@ -100,7 +105,7 @@ func _ready() -> void:
     scroll.add_child(intel)
     _label(intel,"DOMINIO TURQUESA",13).add_theme_color_override("font_color",Chrome.GOLD)
     _label(intel,"Identifica ambos contactos, detén la embarcación armada y abre paso a la ayuda. Para interceptar sin abrir fuego, sitúa las dos patrullas junto al contacto confirmado.",16)
-    _label(intel,"Defiende PASO durante 12 turnos. Las patrullas tienen combustible y munición limitados.",14)
+    terms_label = _label(intel,TERMS,14)
     var evidence: Dictionary = Ledger.record_for(6,SupplyStore.load(c06_path),SupplyStore.load(c06_archive))
     if not evidence.is_empty():
         var copied: bool = "c06_documentos_duplicados" in evidence["flags"]
@@ -131,7 +136,7 @@ func _ready() -> void:
     reset_dialog = ConfirmationDialog.new()
     reset_dialog.title = "Reiniciar la patrulla"
     Chrome.style_confirmation(reset_dialog,"Reiniciar misión","Cancelar","danger")
-    reset_dialog.dialog_text = "Se reemplazará el checkpoint de esta misión."
+    reset_dialog.dialog_text = "Se reemplazará el avance de esta misión."
     reset_dialog.confirmed.connect(_restart)
     add_child(reset_dialog)
     recovery_dialog = CheckpointReview.new()
@@ -139,6 +144,15 @@ func _ready() -> void:
     recovery_dialog.canceled.connect(_cancel_recovery)
     add_child(Navigation.new(_back, _cancel_for_system_back, [recovery_dialog, reset_dialog]))
     add_child(recovery_dialog)
+    shell = Shell.new({"title":title.text,"faction":6,"board":board,"native":board.native_board,
+        "side":sidebar,"briefing":scroll,"legacy":margin,"back":return_button,
+        "archive":[reset_button],"resync":_refresh,"begin":_begin,"mission":func() -> Dictionary: return mission,"again":_restart,
+        "saved":func() -> bool: return mission.is_empty() and not report.get("state",{}).is_empty(),
+        "resolved":func() -> bool: return mission.get("status") == "won","lost":func() -> bool: return mission.get("status") == "lost",
+        "status":func() -> String: return progress.text,
+        "radio":func() -> String: return dialogue.text,
+        "waiting":func() -> bool: return mission.get("status") != "active" or policy.visible})
+    add_child(shell)
 
     report = CheckpointReview.read_report(checkpoint_path, Store.load_report)
     _present_checkpoint()
@@ -214,7 +228,7 @@ func _restart(replace_unreadable: bool = false) -> void:
     # The replay slot can only be replaced after preserving an earned result.
     if not mission.is_empty() and not _update_archive():
         return
-    var fresh: Dictionary = Mission.start()
+    var fresh: Dictionary = Level.open(Mission.start(),Level.Difficulty.preferred(),Mission.CHAPTER)
     if not Store.save(fresh,checkpoint_path):
         notice.text = "No se pudo guardar el inicio. Inténtalo de nuevo."
         return
@@ -264,7 +278,9 @@ func _choose_order(index: int) -> void:
         _apply(orders[index])
 
 func _apply(command: String) -> void:
+    Tape.begin()
     var result: Dictionary = Mission.act(mission,command)
+    var steps: Array = Tape.end()
     if not result["valid"]:
         return
     var next: Dictionary = result["state"]
@@ -274,6 +290,7 @@ func _apply(command: String) -> void:
     mission = next
     notice.text = ""
     _update_archive()
+    board.tell(steps)
     _cancel()
 
 func _cancel() -> void:
@@ -282,7 +299,13 @@ func _cancel() -> void:
     _refresh()
 
 func _refresh() -> void:
+    _refresh_mission()
+    notice.visible = not notice.text.is_empty()
+    shell.sync()
+
+func _refresh_mission() -> void:
     radio_history.sync_state(mission)
+    terms_label.text = Level.say(TERMS,Level.Difficulty.preferred() if mission.is_empty() else Level.of(mission),Mission.CHAPTER)
     var active: bool = mission.get("status") == "active"
     begin_button.visible = mission.is_empty()
     begin_button.disabled = not Access.can_start_c07(c06_path,c06_archive,checkpoint_path,completion_path) if mission.is_empty() else true
@@ -302,11 +325,11 @@ func _refresh() -> void:
         return
     match mission["status"]:
         "won":
-            progress.text = "VICTORIA · M01 PATRULLERO DESBLOQUEADO"
+            progress.text = "VICTORIA · PATRULLERO DESBLOQUEADO"
         "lost":
             progress.text = "DERROTA · "+FAILURES[mission["failure"]]
         "active":
-            progress.text = "Turno %d/%d · Carguero %d/%d" % [mission["turn"],Mission.LIMIT,mission["convoy_step"],Mission.COURSE.size()-1]
+            progress.text = "Turno %d/%d · Carguero %d/%d" % [mission["turn"],Level.limit(mission,Mission.LIMIT,Mission.CHAPTER),mission["convoy_step"],Mission.COURSE.size()-1]
             for unit in mission["field"]["units"]:
                 if unit["id"] == selected:
                     progress.text += "\n%s · %d PV · %d combustible · %d disparos" % [selected,unit["hp"],unit["fuel"],unit["ammo"]]
@@ -317,9 +340,11 @@ func _refresh() -> void:
 
 func _back() -> void:
     get_tree().set_meta("tarvoka_return_to_story",8 if mission.get("status") == "won" else 7)
-    get_tree().change_scene_to_file.call_deferred("res://scenes/Main.tscn")
+    Shell.Curtain.leave(get_tree(),7)
 
 func _cancel_for_system_back() -> bool:
+    if shell.go_back():
+        return true
     if pending == Vector2i(-1,-1):
         return false
     _cancel()

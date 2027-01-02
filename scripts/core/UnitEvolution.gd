@@ -6,9 +6,11 @@ const Progress = preload("res://scripts/core/FacilityProgression.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Turns = preload("res://scripts/core/Turns.gd")
+const Commands = preload("res://scripts/core/MatchCommands.gd")
 
 const Doctrine = preload("res://scripts/core/CombatDoctrine.gd")
-const EXPENDABLE := ["fpv","loitering","usv"]
+const Transport = preload("res://scripts/core/TroopTransport.gd")
+static var EXPENDABLE := ["fpv","loitering","usv"]
 const KITS := {
     "II":{"name":"Refuerzo","defense":1},
     "fire":{"name":"Ruptura","attack":2,"defense":-1},
@@ -50,7 +52,10 @@ static func valid(state:Dictionary)->bool:
     var roster:Dictionary={}
     if enabled:
         for unit in state.units:
-            roster[unit.id]=unit.faction
+            roster[unit.id]=unit
+            # Somebody hit earlier may travel in a transport now.
+            for index in range(Transport.aboard(unit).size()):
+                roster[unit.cargo[index].id]=Transport.landed(unit,index,unit.pos)
     for unit in state.units:
         if unit.has("xp_sources"):
             if not enabled or not unit.xp_sources is Dictionary or unit.xp_sources.size()>80 or not unit.has("merit"):
@@ -61,10 +66,10 @@ static func valid(state:Dictionary)->bool:
                 if not source is String or not value is int or value<=0:
                     return false
                 if source.begins_with("hit/"):
-                    if roster.get(source.substr(4))!=1-unit.faction or value>18 or unit.attack<=0:
+                    if not _rivals(state.economy,unit,roster.get(source.substr(4),{})) or value>18 or unit.attack<=0:
                         return false
                 elif source.begins_with("capture/"):
-                    if value!=6 or unit.get("role","") not in ["line","scout","assault","engineer"]:
+                    if value!=6 or unit.get("role","") not in Roles.CAPTURERS:
                         return false
                     if not state.economy.sites.any(func(site): return source=="capture/"+str(site.pos)):
                         return false
@@ -99,6 +104,15 @@ static func valid(state:Dictionary)->bool:
             if unit[stat]!=expected:
                 return false
     return true
+
+# In a free match the sides are dealt again every turn: two commands that
+# fought may be on the same one now.
+static func _rivals(economy:Dictionary,unit:Dictionary,other:Dictionary)->bool:
+    if other.is_empty():
+        return false
+    if Commands.everyone_alone(economy):
+        return Commands.of(unit)!=Commands.of(other)
+    return other.faction==1-unit.faction
 
 static func award(exchange:Dictionary)->void:
     var state:Dictionary = exchange.state
@@ -158,9 +172,11 @@ static func offers(state:Dictionary,unit:Dictionary)->Array:
     var eco:Dictionary = state.get("economy",{})
     if not Progress.enabled(eco) or not Turns.can_move(unit,state.faction) or level(unit)>=2:
         return []
+    if not Commands.same(eco,unit,Commands.active(eco)):
+        return []
     var kind:String = Economy.producer_for(unit.get("role",""),true)
     for site in eco.sites:
-        if site.owner!=state.faction or site.kind!=kind or site.get("produced_turn",-1)==eco.turn:
+        if site.owner!=state.faction or site.kind!=kind or site.get("produced_turn",-1)==eco.turn or not Commands.same(eco,site,Commands.active(eco)):
             continue
         if Progress.tier(site)<=level(unit) or unit.pos.distance_squared_to(site.pos)>1:
             continue

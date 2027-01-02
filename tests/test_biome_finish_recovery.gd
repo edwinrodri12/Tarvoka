@@ -6,6 +6,42 @@ const Finish = preload("res://scripts/ui/TerrainSurfaceFinish3D.gd")
 func _initialize() -> void:
     call_deferred("_run")
 
+# Every biome has its own rock, made once for the whole match and dark enough
+# for the light of the battle, which takes a colour up to 1.45 times.
+func _check_rocks(temperate: ShaderMaterial) -> void:
+    var Studio = load("res://scripts/ui/BattleStudioMountain3D.gd")
+    var Biomes = load("res://scripts/ui/WinterBattleBiome.gd")
+    var stone: ImageTexture = temperate.get_shader_parameter("stone")
+    var picture: Image = stone.get_image()
+    assert(picture.get_width()==Studio.STONE_SIDE and picture.has_mipmaps())
+    var deepest := 1.0
+    var highest := 0.0
+    for y in range(0,Studio.STONE_SIDE,2):
+        for x in range(0,Studio.STONE_SIDE,2):
+            var depth: float = picture.get_pixel(x,y).b
+            deepest = minf(deepest,depth)
+            highest = maxf(highest,depth)
+    assert(deepest<0.1 and highest>0.9)
+    var looks: Dictionary = {}
+    for choice in Biomes.CHOICES:
+        var biome: String = str(choice["id"]) if choice is Dictionary else str(choice)
+        assert(Studio.PALETTES.has(biome),"no rock for "+biome)
+        var rock: ShaderMaterial = Studio._material(biome,false)
+        var rim: ShaderMaterial = Studio._material(biome,true)
+        assert(rock==Studio._material(biome,false) and rim==Studio._material(biome,true) and rock!=rim)
+        assert(rock.get_shader_parameter("stone")==stone and rim.get_shader_parameter("stone")==stone)
+        var look := ""
+        for paint in ["cliff","rock","summit","growth"]:
+            var tint: Vector3 = rock.get_shader_parameter(paint)
+            assert(tint==rim.get_shader_parameter(paint))
+            assert(maxf(tint.x,maxf(tint.y,tint.z))*1.45<1.2,"%s burns in %s" % [paint,biome])
+            look += str(tint)
+        var dark: Vector3 = rock.get_shader_parameter("cliff")
+        var light: Vector3 = rock.get_shader_parameter("rock")
+        assert(light.length()>dark.length()*1.2,"no cracks in "+biome)
+        looks[look] = true
+    assert(looks.size()==Studio.PALETTES.size() and looks.size()==9)
+
 func _run() -> void:
     var temperate := Finish.biome_texture("temperate")
     var coastal := Finish.biome_texture("coastal")
@@ -27,7 +63,7 @@ func _run() -> void:
     assert(Terrain._append_coastal_foam(tool,visible,near,"temperate") == 0)
     assert(Terrain._append_coastal_foam(tool,visible,near,"coastal") == 1)
     var foam := tool.commit()
-    assert(foam.surface_get_array_len(0) == 18)
+    assert(foam.surface_get_array_len(0) == Terrain.FOAM_STEPS*6)
 
     var ridge := Vector2i(2,2)
     var neighbor := ridge+Vector2i.RIGHT
@@ -57,14 +93,66 @@ func _run() -> void:
     assert(Terrain.model_surface_y(cells,ridge)>original_height)
     assert(not cells[secret].has("ridge_center"))
     var report: Dictionary = public.get_meta("studio_mountains_v18b")
-    assert(report["triangles"]==576 and report["draw_batches"]==2)
-    assert(report["foothill_triangles"]==48)
+    # Opaque rock in the middle; everything towards the border dissolves.
+    assert(report["triangles"]>40 and report["triangles"]<576 and report["draw_batches"]==2)
+    # The mountain reaches the ground as one surface: its foot starts exactly
+    # where the ridge ends, fades out before the far side and never enters a
+    # tile the player cannot see or that keeps its own flat surface.
+    assert(report["foothill_triangles"]>0)
+    var foot := public.get_node("TaludesTransicionV11") as MeshInstance3D
+    var rock := (public.get_node("MacizosErosionadosContinuosV7") as MeshInstance3D).material_override as ShaderMaterial
+    var rim := foot.material_override as ShaderMaterial
+    assert(rock!=null and not rock.shader.code.contains("\tALPHA ="))
+    assert(rim!=null and rim.shader.code.contains("\tALPHA = COLOR.a;"))
+    _check_rocks(rock)
+    var foot_mesh: Array = foot.mesh.surface_get_arrays(0)
+    var ridge_rim: Dictionary = {}
+    var ridge_mesh: Array = public.get_node("MacizosErosionadosContinuosV7").mesh.surface_get_arrays(0)
+    for index in range(ridge_mesh[Mesh.ARRAY_VERTEX].size()):
+        var at: Vector3 = ridge_mesh[Mesh.ARRAY_VERTEX][index]
+        ridge_rim[Vector2i(roundi(at.x*1000.0),roundi(at.z*1000.0))] = index
+    var joined := 0
+    var clear_rim := 0
+    var half_tile: float = Terrain.CELL*0.5+0.001
+    for index in range(foot_mesh[Mesh.ARRAY_VERTEX].size()):
+        var at: Vector3 = foot_mesh[Mesh.ARRAY_VERTEX][index]
+        assert(cells.keys().any(func(key: Vector2i) -> bool:
+            var tile: Vector3 = Terrain.world_at(key)
+            return str(cells[key]["kind"]) in ["mountain","plain","forest"] and absf(at.x-tile.x)<=half_tile and absf(at.z-tile.z)<=half_tile))
+        clear_rim += int(foot_mesh[Mesh.ARRAY_COLOR][index].a<0.02)
+        var same: Variant = ridge_rim.get(Vector2i(roundi(at.x*1000.0),roundi(at.z*1000.0)))
+        if same!=null:
+            joined += 1
+            assert(at.is_equal_approx(ridge_mesh[Mesh.ARRAY_VERTEX][same]))
+            assert(foot_mesh[Mesh.ARRAY_NORMAL][index].is_equal_approx(ridge_mesh[Mesh.ARRAY_NORMAL][same]))
+            assert(foot_mesh[Mesh.ARRAY_COLOR][index].is_equal_approx(ridge_mesh[Mesh.ARRAY_COLOR][same]))
+    assert(joined>=10 and clear_rim>0)
+    # The four corners of a lone range show the real ground: no square.
+    for v: Vector3 in ridge_mesh[Mesh.ARRAY_VERTEX]:
+        assert(absf(v.z-Terrain.world_at(ridge).z)<Terrain.CELL*0.47)
     var dry: Array = public.get_node("MacizosErosionadosContinuosV7").mesh.surface_get_arrays(0)
     var obscured: Array = masked.get_node("MacizosErosionadosContinuosV7").mesh.surface_get_arrays(0)
     var winter_mesh: Array = snow.get_node("MacizosErosionadosContinuosV7").mesh.surface_get_arrays(0)
     assert(dry[Mesh.ARRAY_VERTEX]==obscured[Mesh.ARRAY_VERTEX])
     assert(dry[Mesh.ARRAY_COLOR]==obscured[Mesh.ARRAY_COLOR])
     assert(dry[Mesh.ARRAY_COLOR]!=winter_mesh[Mesh.ARRAY_COLOR])
+    # Uncovering far ground reuses the sculpted tiles and changes nothing.
+    var Studio = load("res://scripts/ui/BattleStudioMountain3D.gd")
+    var known_pieces: int = Studio._pieces.size()
+    Studio._mesh_cache.clear()
+    var revealed: Dictionary = cells.duplicate(true)
+    revealed[Vector2i(9,2)] = {"kind":"mountain","details":true}
+    var later := Node3D.new()
+    assert(Terrain._make_mountain_ridges(later,revealed,"temperate",true)==3)
+    assert(Studio._pieces.size()==known_pieces+1) # Only the new tile.
+    assert(is_equal_approx(revealed[ridge]["ridge_center"],masked_cells[ridge]["ridge_center"]))
+    var after: Array = later.get_node("MacizosErosionadosContinuosV7").mesh.surface_get_arrays(0)
+    var kept: Dictionary = {}
+    for v: Vector3 in after[Mesh.ARRAY_VERTEX]:
+        kept[v] = true
+    for v: Vector3 in dry[Mesh.ARRAY_VERTEX]:
+        assert(kept.has(v))
+    later.free()
     var x_edge: float = Terrain.world_at(ridge).x+Terrain.CELL*0.5
     var edges: Dictionary = {}
     for v: Vector3 in dry[Mesh.ARRAY_VERTEX]:
@@ -73,19 +161,18 @@ func _run() -> void:
             if edges.has(z):
                 assert(absf(float(edges[z])-v.y)<0.0001)
             edges[z] = v.y
-    assert(edges.size()==13)
-    assert(Terrain._make_cone_trees(public,cells,"temperate",true)==2)
+    assert(edges.size()>=3) # Unseen tiles on three sides: a narrow core.
+    var planted: int = Terrain._make_woods(public,cells,"temperate",true)
+    assert(planted==Terrain.Woods.PLACES.size())
     var forest_center := Terrain.world_at(land_tile)
     var checked_trunks := 0
-    for child in public.get_children():
-        if not child is MultiMeshInstance3D or not child.has_meta("studio_forest_species"):
-            continue
-        for index in range(child.multimesh.instance_count):
-            var trunk: Vector3 = child.multimesh.get_instance_transform(index).origin
-            assert(is_equal_approx(trunk.y,Terrain.height_at(cells,land_tile,
-                trunk.x-forest_center.x,trunk.z-forest_center.z)))
+    for places: PackedFloat32Array in public.get_meta(Terrain.Woods.PLANTS)["buffers"]:
+        for index in range(0,places.size(),Terrain.Woods.FLOATS):
+            var trunk := Vector3(places[index+3],places[index+7],places[index+11])
+            assert(absf(trunk.y-Terrain.height_at(cells,land_tile,
+                trunk.x-forest_center.x,trunk.z-forest_center.z))<0.001)
             checked_trunks += 1
-    assert(checked_trunks==2)
+    assert(checked_trunks==planted)
     public.free()
     masked.free()
     snow.free()

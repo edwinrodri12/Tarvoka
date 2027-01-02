@@ -1,4 +1,5 @@
 extends SceneTree
+const OstMaster=preload("res://tests/helpers/OstMaster.gd")
 # Real digital PCM stress; intentionally maximizes simultaneous public cues.
 const Director=preload("res://scripts/audio/AudioDirector.gd")
 const Sfx=preload("res://scripts/audio/SfxPlayerV1.gd")
@@ -15,7 +16,9 @@ func check(ok: bool,label: String) -> void:
         push_error("OST43 STRESS: "+label)
 
 func measure(capture: AudioEffectCapture) -> Dictionary:
-    var frames: PackedVector2Array=capture.get_buffer(capture.get_frames_available())
+    return measure_frames(capture.get_buffer(capture.get_frames_available()))
+
+func measure_frames(frames: PackedVector2Array) -> Dictionary:
     var peak: float=0.0
     var over: int=0
     var energy: float=0.0
@@ -46,7 +49,7 @@ func _run() -> void:
     d._ensure_limiter()
     check(AudioServer.get_bus_effect_count(output)==1,"idempotent output setup")
     check(d.set_track("tormenta_de_acero","battle"),"real master")
-    check(d.music.stream is AudioStreamOggVorbis and d.music.stream.get_length()>100.0,"not fixture")
+    check(OstMaster.matches(d.music.stream,"tormenta_de_acero"),"not fixture")
     d.music.seek(25.0)
     var dry:=AudioEffectCapture.new()
     var wet:=AudioEffectCapture.new()
@@ -56,11 +59,20 @@ func _run() -> void:
     AudioServer.add_bus_effect(0,wet)
     var wet_index: int=AudioServer.get_bus_effect_count(0)-1
     await create_timer(0.20).timeout
+    # Start and end both captures in the same mixer block. Computing dry RMS
+    # before reading wet used to include extra beats on slower machines.
+    AudioServer.lock()
     dry.clear_buffer()
     wet.clear_buffer()
+    AudioServer.unlock()
     await create_timer(0.65).timeout
-    var normal_dry: Dictionary=measure(dry)
-    var normal_wet: Dictionary=measure(wet)
+    AudioServer.lock()
+    var dry_frames:=dry.get_buffer(dry.get_frames_available())
+    var wet_frames:=wet.get_buffer(wet.get_frames_available())
+    AudioServer.unlock()
+    check(dry_frames.size()>=2048 and dry_frames.size()==wet_frames.size(),"aligned normal PCM windows")
+    var normal_dry: Dictionary=measure_frames(dry_frames)
+    var normal_wet: Dictionary=measure_frames(wet_frames)
     check(float(normal_dry["rms"])>0.001 and float(normal_dry["peak"])<0.5,"normal music below ceiling")
     check(absf(float(normal_wet["rms"])/maxf(0.000001,float(normal_dry["rms"]))-1.0)<0.08,"normal music not compressed")
     var ceiling: float=db_to_linear(-1.0)+0.002

@@ -97,7 +97,7 @@ static func _run_battle(map_id: int, fog: bool, relay: bool, first: int) -> Dict
             assert(before == state)
             if not step.get("valid",false):
                 break
-            assert(str(step.get("action","")) in ["move","attack","produce","resupply"])
+            assert(str(step.get("action","")) in ["move","attack","produce","resupply","embark","unload"])
             var next: Dictionary = step["state"]
             assert(next["faction"] == side and Economy.valid(next["economy"],next["terrain"]))
             var before_credits: int = int(state["economy"]["credits"][side])

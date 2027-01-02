@@ -13,7 +13,7 @@ func _ready() -> void:
         "title":"24 · EL RELEVO NO LLEGÓ","faction":0,
         "opening":"RADIO: El relevo no cruzó la frontera. Podemos abandonar el puesto, pero aún hay personal en la retaguardia.",
         "objective":"Escolta a la retaguardia hasta SALIDA y ordena el repliegue. Si no puedes rescatarla, desde la tercera ronda puedes retirarte con una escuadra cerca de la salida.",
-        "optional":"La batería G14 solo ataca objetivos aéreos entre dos y cinco casillas. Usa APOYO para escoltar al grupo o, cuando estés cerca de SALIDA, para replegar la columna.",
+        "optional":"La batería antiaérea solo ataca objetivos aéreos entre dos y cinco casillas. Usa APOYO para escoltar al grupo o, cuando estés cerca de SALIDA, para replegar la columna.",
         "locked":"Completa el capítulo 23 para intentar el rescate.",
         "victory":"VICTORIA · RETAGUARDIA RESCATADA",
         "events":Mission.EVENTS,
@@ -33,6 +33,6 @@ func _special_order(cell: Vector2i) -> String:
     if not selected in Mission.REAR:
         return ""
     var escort: String = Mission.escort_order(selected,cell)
-    if cell == Mission.EXIT and not Mission.act(mission,escort)["valid"] and Mission.act(mission,"withdraw:"+selected)["valid"]:
+    if cell == Maps.at(mission,Mission.EXIT) and not Mission.act(mission,escort)["valid"] and Mission.act(mission,"withdraw:"+selected)["valid"]:
         return "withdraw:"+selected
     return escort

@@ -10,6 +10,7 @@ const COUNT := 12
 const RING_PREFIX := "G11V10_AroCaliente_"
 const VAPOR_PREFIX := "G11V10_VaporFinal_"
 const LIP_Z := -0.778
+const FinishV2 = preload("res://scripts/ui/G11FinishV2.gd")
 const V8 = preload("res://scripts/ui/G11SequentialSalvoV8.gd")
 static var _ring_mesh: ArrayMesh
 static var _vapor_mesh: ArrayMesh
@@ -96,7 +97,7 @@ static func _vapor_wisp() -> ArrayMesh:
     return st.commit()
 
 static func _find(model: Node3D, label: String) -> MeshInstance3D:
-    return model.find_child(label,true,false) as MeshInstance3D
+    return FinishV2.part(model,label) as MeshInstance3D
 
 static func _part(parent: Node3D, label: String, mesh: ArrayMesh) -> MeshInstance3D:
     var part := MeshInstance3D.new()

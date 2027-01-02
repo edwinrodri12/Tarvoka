@@ -10,6 +10,10 @@ const FirstStore = preload("res://scripts/core/CampaignStore.gd")
 const Board = preload("res://scripts/ui/CampaignReconBoard.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Navigation = preload("res://scripts/ui/CampaignNavigation.gd")
+const Shell = preload("res://scripts/ui/CampaignBattleShell.gd")
+const Level = preload("res://scripts/core/CampaignLevel.gd")
+const Tape = preload("res://scripts/core/ActionTape.gd")
+const TERMS := "10 turnos · Contactos neutrales · Sin ataques"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
@@ -27,6 +31,7 @@ var reachable: Dictionary = {}
 var board: Control
 var columns: BoxContainer
 var progress_label: Label
+var terms_label: Label
 var objective_label: Label
 var dialogue_label: Label
 var radio_history: RadioLog
@@ -42,6 +47,7 @@ var restart_dialog: ConfirmationDialog
 var recovery_dialog: CheckpointReview
 var action_footer: VBoxContainer
 var sidebar_scroll: ScrollContainer
+var shell: Shell
 
 func _ready() -> void:
     theme = Chrome.create_theme()
@@ -74,7 +80,7 @@ func _ready() -> void:
     var kicker := _label(title_box,"ORDEN ÓNIX  /  RED DE MERIDIAN",12)
     kicker.add_theme_color_override("font_color",Chrome.GOLD)
     _label(title_box,"02 · DOS MINUTOS DE SILENCIO",21)
-    _button(header,"VOLVER",_back)
+    var return_button := _button(header,"VOLVER",_back)
     columns = BoxContainer.new()
     columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
     columns.add_theme_constant_override("separation",10)
@@ -85,7 +91,6 @@ func _ready() -> void:
     board.size_flags_stretch_ratio = 1.8
     columns.add_child(board)
     board.cell_pressed.connect(_cell_pressed)
-    _button(header,"3D / 2D",board.toggle_native_view)
     var sidebar := PanelContainer.new()
     sidebar.custom_minimum_size.x = 300
     sidebar.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -106,8 +111,8 @@ func _ready() -> void:
     scroll.add_child(panel)
     progress_label = _label(panel,"",19)
     progress_label.add_theme_color_override("font_color",Chrome.GOLD)
-    objective_label = _label(panel,"Confirma R1 y R2 con un Rastreador vivo a una casilla o menos. Regresa a E y confirma la extracción.",16)
-    _label(panel,"10 turnos · Contactos neutrales · Sin ataques",13)
+    objective_label = _label(panel,"Confirma R1 y R2 con el dron V1 o con un Rastreador a una casilla o menos. Regresa a E con un Rastreador y confirma la extracción.",16)
+    terms_label = _label(panel,TERMS,13)
     selection_label = _label(panel,"",15)
     dialogue_label = _label(panel,"ANALISTA: Hay dos minutos sin registro. Conserva las pruebas antes de informar al consejo.",15)
     radio_history = RadioLog.new()
@@ -117,7 +122,7 @@ func _ready() -> void:
     dialogue_label.add_theme_color_override("font_color",Chrome.MUTED)
     notice_label = _label(panel,"",14)
     notice_label.add_theme_color_override("font_color",Chrome.GOLD)
-    _label(panel,"S1/S2: exploradores · R1/R2: repetidores · G: Guardia · E: extracción · N: contacto neutral. Azul: destino posible.",12)
+    _label(panel,"V1: dron · S1/S2: exploradores · R1/R2: repetidores · G: Guardia · E: extracción · N: contacto neutral. Azul: destino posible.",12)
     # Keep essential controls visible even when the narrative panel scrolls.
     action_footer = VBoxContainer.new()
     action_footer.add_theme_constant_override("separation",5)
@@ -133,7 +138,7 @@ func _ready() -> void:
     restart_dialog = ConfirmationDialog.new()
     restart_dialog.title = "Reiniciar reconocimiento"
     Chrome.style_confirmation(restart_dialog,"Reiniciar capítulo","Cancelar","danger")
-    restart_dialog.dialog_text = "Se reemplazará solo el checkpoint de C02. El capítulo 01 y las partidas libres no se modificarán."
+    restart_dialog.dialog_text = "Se reemplazará solo el avance de esta misión. El capítulo 01 y las partidas libres no se modificarán."
     restart_dialog.confirmed.connect(_restart_confirmed)
     add_child(restart_dialog)
     recovery_dialog = CheckpointReview.new()
@@ -141,6 +146,16 @@ func _ready() -> void:
     recovery_dialog.canceled.connect(_cancel_recovery)
     add_child(Navigation.new(_back, _cancel_for_system_back, [recovery_dialog, restart_dialog]))
     add_child(recovery_dialog)
+    # Warnings stay in sight when the briefing is closed.
+    notice_label.reparent(action_footer)
+    action_footer.move_child(notice_label,0)
+    shell = Shell.new({"title":"02 · DOS MINUTOS DE SILENCIO","faction":7,"board":board,"native":board.native_board,
+        "side":sidebar,"briefing":sidebar_scroll,"legacy":margin,"back":return_button,
+        "archive":[restart_button],"resync":_refresh,"status":_shell_status,"mission":func() -> Dictionary: return mission,"again":_new_mission,
+        "saved":func() -> bool: return mission.is_empty() and not report.get("state",{}).is_empty(),"begin":_begin,"resolved":func() -> bool: return mission.get("status") == "completed","lost":func() -> bool: return mission.get("status") == "failed",
+        "radio":func() -> String: return dialogue_label.text,
+        "waiting":func() -> bool: return not _active()})
+    add_child(shell)
     get_viewport().size_changed.connect(_layout)
     _layout()
     report = CheckpointReview.read_report(checkpoint_path, Store.load_report)
@@ -227,7 +242,7 @@ func _new_mission(replace_unreadable: bool = false) -> void:
         if checkpoint_path == completion_path or not Access.remember_c02(mission,completion_path):
             notice_label.text = "No se pudo preservar la misión completada. No se reinició."
             return
-    var fresh: Dictionary = Mission.start()
+    var fresh: Dictionary = Level.open(Mission.start(),Level.Difficulty.preferred(),Mission.CHAPTER)
     if fresh.is_empty() or not Store.save(fresh,checkpoint_path):
         notice_label.text = "No se pudo guardar el inicio. Vuelve a intentarlo."
         return
@@ -291,6 +306,7 @@ func _cell_pressed(cell: Vector2i) -> void:
     _refresh()
 
 func _apply(action: Dictionary) -> bool:
+    var steps: Array = Tape.end()
     if not action.get("valid",false):
         notice_label.text = "Orden no válida. No se modificó la misión."
         return false
@@ -301,16 +317,18 @@ func _apply(action: Dictionary) -> bool:
     mission = next
     selected = ""
     pending = Vector2i(-1,-1)
-    notice_label.text = "Checkpoint guardado."
+    notice_label.text = "Avance guardado."
     if Mission.available_unlocks(mission) == ["G03"]:
         if checkpoint_path == completion_path or not Access.remember_c02(mission,completion_path):
             notice_label.text = "Misión guardada; no se pudo archivar el desbloqueo. No reinicies sin preservarlo."
     _restore_dialogue()
+    board.tell(steps)
     _refresh()
     return true
 
 func _confirm() -> void:
     if _active() and reachable.has(pending):
+        Tape.begin()
         _apply(Mission.move(mission,selected,pending))
 
 func _cancel() -> void:
@@ -320,10 +338,12 @@ func _cancel() -> void:
 
 func _end_turn() -> void:
     if _active() and pending.x < 0:
+        Tape.begin()
         _apply(Mission.end_turn(mission))
 
 func _extract() -> void:
     if _active() and view.get("can_extract",false) and pending.x < 0:
+        Tape.begin()
         _apply(Mission.extract(mission))
 
 func _ask_restart() -> void:
@@ -336,20 +356,21 @@ func _restart_confirmed() -> void:
 
 func _back() -> void:
     get_tree().set_meta("tarvoka_return_to_story",3 if mission.get("status") == "completed" else 2)
-    get_tree().change_scene_to_file.call_deferred("res://scenes/Main.tscn")
+    Shell.Curtain.leave(get_tree(),2)
 
 func _refresh() -> void:
     radio_history.sync_state(mission)
     var started: bool = not mission.is_empty()
-    view = Mission.observed(mission if started else Mission.start())
+    view = Mission.observed(mission if started else Level.open(Mission.start(),Level.Difficulty.preferred(),Mission.CHAPTER))
     if view.is_empty():
         return
     var active: bool = _active()
     reachable = _compute_reachable()
     board.set_snapshot(view,selected,pending,reachable,active)
+    terms_label.text = Level.say(TERMS,Level.of(mission) if started else Level.Difficulty.preferred(),Mission.CHAPTER)
     progress_label.text = "Turno %d/%d · Repetidores %d/2" % [view["turn"],view["limit"],view["confirmed"].size()]
     if started and mission["status"] == "completed":
-        progress_label.text = "MISIÓN COMPLETADA · G03 Rastreador"
+        progress_label.text = "MISIÓN COMPLETADA · Rastreador"
     elif started and mission["status"] == "failed":
         progress_label.text = "MISIÓN INCOMPLETA · "+("Plazo agotado" if view["failure"] == "timeout" else "Exploradores perdidos")
     selection_label.text = "Selecciona un explorador o la escolta." if active else "Reconocimiento: confirma los dos registros y vuelve a la zona E."
@@ -370,8 +391,16 @@ func _refresh() -> void:
     end_button.visible = active
     extract_button.visible = active
     restart_button.visible = started
+    notice_label.visible = not notice_label.text.is_empty()
+    shell.sync()
+
+func _shell_status() -> String:
+    var line: String = progress_label.text
+    return line+"\n"+selection_label.text if _active() and not selected.is_empty() else line
 
 func _cancel_for_system_back() -> bool:
+    if shell.go_back():
+        return true
     if pending == Vector2i(-1,-1):
         return false
     _cancel()

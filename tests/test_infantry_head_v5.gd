@@ -95,8 +95,8 @@ func _rel(head: Node3D, node: Node3D) -> Transform3D:
 	return xf
 
 func _run() -> void:
-	# The eight cached specialists plus the Guard ("line", built uncached).
-	for role in Cache.INFANTRY_ROLES + ["line"]:
+	# The eight cached specialists plus the Guard ("line").
+	for role in Cache.INFANTRY_ROLES:
 		for level in [6, 8, 13]:
 			for faction in [0, 3]:
 				var label := "%s f%d L%d" % [role, faction, level]

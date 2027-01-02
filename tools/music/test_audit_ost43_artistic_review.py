@@ -40,6 +40,23 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual((r['documented_approved'],r['pending_documented_approval']),(2,41))
         self.assertFalse(r['release_authorized'])
 
+    def test_replacement_does_not_inherit_approval(self):
+        music = self.repo/'assets/audio/music'
+        pins = self.repo/'docs/OST43_MASTERS.sha256'
+        for index in range(2):
+            item = self.rows[index]
+            data = (item['id'] + ' new version').encode()
+            (music/(item['id']+'.ogg')).write_bytes(data)
+            pins.write_text(pins.read_text().replace(item['sha256'], digest(data)))
+            item.update(sha256=digest(data), bytes=len(data))
+            (music/'soundtrack_manifest.json').write_text(json.dumps({'tracks':self.rows}))
+            result = audit(self.repo)
+            self.assertEqual(result['documented_approved'], 1-index)
+            self.assertEqual(result['pending_documented_approval'], 42+index)
+            self.assertIsNone(result['tracks'][index]['approval_date'])
+            self.assertEqual(result['tracks'][index]['artistic_status'], 'pending_documented_approval')
+            self.assertFalse(result['release_authorized'])
+
     def test_listening_not_approval(self):
         self.write(); r = audit(self.repo,self.review)
         self.assertEqual(r['listening_observations'],1)

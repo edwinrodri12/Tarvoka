@@ -38,7 +38,7 @@ static func definition() -> Dictionary:
         "award":"CAMPAÑA COMPLETADA · MERIDIAN","failures":{"siege":"Los delegados abandonaron la conferencia."},
         "events":{
             "minutes":"Las ocho delegaciones reciben el acta con las responsabilidades de cada mando.",
-            "power":"Los servicios esenciales vuelven a estar conectados.",
+            "power":"Los servicios esenciales vuelven a estar conectados. Nudo Siete empieza a vaciar su cola de mensajes.",
             "commission":"La comisión compartida firma un estatuto de acceso común.",
             "control":"Los administradores quedan bajo una sola cadena de mando.",
             "partition":"Los distritos reciben claves independientes para sus redes.",

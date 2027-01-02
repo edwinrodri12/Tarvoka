@@ -26,9 +26,11 @@ func _run() -> void:
     var army: Array = []
     var slot := 0
     for role in Transfer.ROLES:
+        if role == "engineer":
+            continue
         army.append(Roles.make_unit(role,0,Vector2i(slot/6,slot%6+1),role))
         slot += 1
-    army.insert(2,Roles.make_unit("E",0,Vector2i(2,5),"engineer"))
+    army.insert(2,Roles.make_unit("E",0,Vector2i(5,5),"engineer"))
     army.append(Roles.make_unit("X",1,Vector2i(9,7),"tank"))
     board.state = Session.start(army,terrain)
     board.selected_id = ""
@@ -42,24 +44,28 @@ func _run() -> void:
     var guard_pose: Transform3D = guard.transform
     var guard_parts := {}
     for part in guard.find_children("*","MeshInstance3D",true,false):
+        if part.mesh == null: # In the ready-made ones it is drawn by the body.
+            continue
         guard_parts[guard.get_path_to(part)] = {
             "geometry":part.mesh.get_aabb(), "pose":part.transform, "visible":part.visible,
             "material":part.get_active_material(0)
         }
-    assert(not guard_parts.is_empty() and not Transfer.Cache.supports("line"))
+    assert(not guard_parts.is_empty() and not Transfer.Cache._templates.keys().any(func(key): return str(key).begins_with("line|"))) # Battery saver: never cached.
     var original: Transform3D = roots.scout.transform
     var engineer: Node3D = roots.E
     var snapshot: Dictionary = board.state.duplicate(true)
     var before: Dictionary = view._scene.get_meta("render_stats").units
     board.selected_id = "scout"
     view._refresh_from_board()
-    assert(snapshot == board.state and not is_instance_valid(engineer))
+    assert(snapshot == board.state and is_instance_valid(engineer))
     var after: Dictionary = view._scene.get_meta("render_stats").units
     assert(after.visible == before.visible and after.native_models == before.native_models)
     assert(after.reused_models == Transfer.ROLES.size()+1)
     print("TRANSFER warm=",after.reused_models," cold_us=",before.role_build_us," warm_us=",after.role_build_us)
+    assert(_model(view,"E") == engineer)
     for role in Transfer.ROLES:
-        assert(_model(view,role) == roots[role])
+        if role != "engineer":
+            assert(_model(view,role) == roots[role])
     assert(roots.scout.transform.is_equal_approx(original) and roots.scout.get_meta("selected"))
     assert(guard == _model(view,"line") and guard.transform.is_equal_approx(guard_pose))
     for path in guard_parts:
@@ -81,7 +87,7 @@ func _run() -> void:
     assert(aa.has_meta(Transfer.G13Actions.FLAG) and aa_actions.active())
     # Movement, damage, an active rig and newly hidden actors must not
     # keep stale models. A surviving unchanged unit should still reuse.
-    board.state.units[0].pos = Vector2i(3,3)
+    board.state.units[0].pos = Vector2i(4,5)
     board.state.units[1].hp -= 1
     board.state.fog_enabled = true
     board.state = Session.Visibility.update_exploration(board.state)
@@ -95,7 +101,7 @@ func _run() -> void:
     assert(replacement.get_meta("tarvoka_g13_game_role") == "mobile_aa")
     assert(not is_instance_valid(roots.scout) and not is_instance_valid(roots.assault))
     assert(not is_instance_valid(roots.X) and _model(view,"X") == null)
-    assert(_model(view,"scout").get_meta("cell") == Vector2i(3,3))
+    assert(_model(view,"scout").get_meta("cell") == Vector2i(4,5))
     assert(_model(view,"ew") == roots.ew)
     # A hot-seat viewer must get a clean set of models.
     board.state = Session.end_turn(board.state).state
@@ -106,5 +112,5 @@ func _run() -> void:
     view.close_view()
     view.free()
     board.free()
-    print("PASS live transfer: unchanged models, Guard pose and materials, separate active G13, contact, shadows, equipment, damage, fog and hot-seat")
+    print("PASS live transfer: nineteen roles, Guard pose and materials, separate active G13, contact, shadows, equipment, engineer, movement, damage, animation, fog and hot-seat")
     quit()

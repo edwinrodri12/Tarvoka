@@ -36,7 +36,7 @@ static func _build(state: Dictionary, viewer: int, context: Variant) -> Dictiona
     if funds is Array and funds.size() == 2 and funds[viewer] is int and funds[viewer] >= 0:
         credits = str(funds[viewer])
     var friendly: Array[Dictionary] = context["friendly"] if context is Dictionary else Navigation.public_friendly_rows(state,viewer)
-    data["summary"] = "%s unidades · %s créditos" % [friendly.size(),credits]
+    data["summary"] = "Unidades: %d · Créditos: %s" % [friendly.size(),credits]
     if state.get("control") is Dictionary:
         var control: Dictionary = state["control"]
         var scores: Variant = control.get("scores")
@@ -52,6 +52,7 @@ static func _build(state: Dictionary, viewer: int, context: Variant) -> Dictiona
             data["details"] = "Termina el turno con una unidad terrestre sobre un relé para capturarlo. Cada relé propio suma 1 punto %s." % timing
             if control.get("fair_round") == true:
                 data["details"] += " En caso de empate, la partida continúa."
+            data["details"] += " También ganas si el rival se queda sin unidades."
         else:
             data["objective"] = "Control de relés"
             data["details"] = "Asegura los objetivos del mapa."
@@ -115,7 +116,7 @@ static func _build(state: Dictionary, viewer: int, context: Variant) -> Dictiona
             return false
         return int(a["pos"].y*10000+a["pos"].x) < int(b["pos"].y*10000+b["pos"].x))
     if not economy.is_empty():
-        data["summary"] += " · %d ciudades (+%d/turno)" % [int(data["owned_cities"]),int(data["income"])]
+        data["summary"] += " · %d %s (+%d/turno)" % [int(data["owned_cities"]),"ciudad" if int(data["owned_cities"]) == 1 else "ciudades",int(data["income"])]
     # Read only friendly unit supplies; never infer enemy ammo, HP or fuel from
     # unseen combatants. Alerts are symptoms, not fictitious danger predictions.
     for unit in friendly:
@@ -123,11 +124,12 @@ static func _build(state: Dictionary, viewer: int, context: Variant) -> Dictiona
         var role: String = str(unit.get("role",""))
         var condition := ""
         var urgency := 3
-        if hp <= 3:
-            condition = "Vida crítica (%d HP)" % hp
+        var wounds: int = Navigation.wounds(unit)
+        if wounds == 0:
+            condition = "Vida crítica (%d PV)" % hp
             urgency = 0
-        elif hp <= 5:
-            condition = "Unidad dañada (%d HP)" % hp
+        elif wounds == 1:
+            condition = "Unidad dañada (%d PV)" % hp
             urgency = 2
         var supplies: String = Logistics.alert(unit)
         if not supplies.is_empty():
@@ -167,11 +169,7 @@ static func _owner_label(owner: int, viewer: int) -> String:
     return "Control sin confirmar"
 
 static func _site_name(kind: String) -> String:
-    return str({
-        "factory":"Taller","armor_plant":"Fábrica blindada",
-        "artillery_depot":"Centro de artillería","drone_center":"Centro de drones",
-        "airbase":"Aeródromo","shipyard":"Astillero"
-    }.get(kind,"Instalación"))
+    return preload("res://scripts/ui/SiteNames.gd").of(kind)
 
 static func _factory_status(value: String) -> String:
     return str({

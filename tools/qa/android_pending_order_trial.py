@@ -105,6 +105,11 @@ def run(apk,reference,out):
         installed=qa.string("install","--no-incremental","--no-streaming",str(apk))
         qa.require("Success" in installed.splitlines(),"Install failed")
         (out/"install.txt").write_text(installed)
+        # The reference pictures are of the Spanish game and this emulator is in English.
+        qa.adb("shell","cmd","locale","set-app-locales",qa.PKG,"--locales","es-ES")
+        language=qa.string("shell","cmd","locale","get-app-locales",qa.PKG)
+        (out/"app-language.txt").write_text(language)
+        qa.require("es-ES" in language,"App language was not set")
         component=qa.string("shell","cmd","package","resolve-activity","--brief","-a",
                             "android.intent.action.MAIN","-c","android.intent.category.LAUNCHER",qa.PKG).splitlines()[-1]
         qa.require(component.startswith(qa.PKG+"/"),"Launcher mismatch")
@@ -219,6 +224,23 @@ def run(apk,reference,out):
             pass
 
 
+def explain(out):
+    """Print why the game did not draw: this job runs OpenGL ES 3.0, where a
+    battle has come out black. Reading only; it never changes the verdict."""
+    log=out/"final-logcat.txt"
+    if log.is_file():
+        found={}
+        for line in log.read_text(errors="replace").splitlines():
+            if re.search(r"exceed|linking failed|compilation failed|OOM|out of memory|SCRIPT ERROR|OpenGL API",line):
+                text=re.sub(r"^\S+\s*\(\s*\d+\):\s*","",line).strip()[:220]
+                found[text]=found.get(text,0)+1
+        for text,count in list(found.items())[:25]:
+            print("LOGCAT %dx %s"%(count,text))
+    for trace in sorted(out.glob("*-trace.json")):
+        for row in json.loads(trace.read_text())[-2:]:
+            print("TRACE",trace.stem,row["file"],row["status"],row.get("reason",""),row.get("surface",""))
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("apk",type=Path); p.add_argument("reference",type=Path); p.add_argument("out",type=Path)
@@ -226,6 +248,7 @@ def main():
     try:
         run(args.apk,args.reference,args.out)
     except (OSError,ValueError,RuntimeError,subprocess.SubprocessError,KeyError,TypeError) as exc:
+        explain(args.out)
         p.exit(1,"Pending-order trial failed: "+str(exc)+"\n")
 
 

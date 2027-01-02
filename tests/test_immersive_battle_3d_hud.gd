@@ -33,7 +33,7 @@ func _run() -> void:
     main._open_battle_3d()
     var view: Control = main.battle_3d_view
     assert(not view.immersive_hud.radar_panel.visible)
-    assert(view.immersive_hud.camera_buttons.visible)
+    assert(not view.immersive_hud.camera_buttons.visible and not view.immersive_hud.map_tools_button.visible)
     main._minimap_preference = true
     main._apply_minimap_visibility()
     assert(view.immersive_hud.radar_panel.visible)
@@ -585,7 +585,7 @@ func _check_layered_enemy_map(main:Control,view:Control)->void:
             assert(next.get("valid",false) and target!=first["order"]["target_id"])
             assert(board.pending_order==next["order"] and board.state==before and events.is_empty())
             assert(view._scene.get_instance_id()==scene_id and view._look_at.is_equal_approx(camera))
-            assert(hud.order_detail.tooltip_text.contains(target))
+            assert(hud.order_detail.tooltip_text.contains(Roles.label("line" if target=="surface" else "fighter")))
             if mode in ["button","tap"]:
                 var expected:Dictionary=Session.attack(before,"attacker",target)
                 assert(expected["valid"])

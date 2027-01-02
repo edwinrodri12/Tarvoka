@@ -135,7 +135,7 @@ func _check_confirmed_facts() -> void:
             var terminal: Dictionary = base.duplicate(true)
             terminal["winner"] = side
             assert(Report.terminal_summary(terminal,side) == Results.banner(terminal,side)["summary"])
-            assert(Report.terminal_summary(terminal,side).contains("HP restante:"))
+            assert(Report.terminal_summary(terminal,side).contains("PV restante:"))
             terminal["units"][0]["hp"] = "2"
             assert(Report.terminal_summary(terminal,side).is_empty())
             assert(Report.operational_snapshot(base,side) == canonical)

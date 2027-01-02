@@ -22,9 +22,11 @@ func _run() -> void:
     var board = app.board
     var dialog:ConfirmationDialog = app.new_game_dialog
     app.home_menu.primary_buttons["Escaramuza"].pressed.emit()
-    setup.apply_preset(0)
+    setup.apply_defaults()
     assert(not setup.signal_picker.get_parent().visible)
-    setup.apply_preset(2)
+    setup.apply_defaults()
+    setup.objective_picker.select(1)
+    setup._changed(true)
     assert(setup.signal_picker.get_parent().visible and setup.signal_picker.selected == 0)
     assert(not setup.options().has("signal_target"))
     setup.evolution_toggle.button_pressed = true
@@ -89,9 +91,11 @@ func _run() -> void:
                     var world:Vector3 = view.Terrain.world_at(unit.pos)
                     var point:Vector2 = view.camera.unproject_position(world)/Vector2(view.preview.size)
                     assert(visible_area.has_point(point))
-            view.map_only_button.pressed.emit()
+            view.ViewMode.set_full_screen(not view.map_only())
+            view.apply_view_options()
             assert(view.map_only())
-            view.map_only_button.pressed.emit()
+            view.ViewMode.set_full_screen(not view.map_only())
+            view.apply_view_options()
             assert(not view.map_only() and view._camera_size == original_zoom and view._look_at == original_focus)
             if OS.has_environment("TARVOKA_SCORE_CAPTURE"):
                 await create_timer(0.5).timeout
@@ -113,7 +117,9 @@ func _run() -> void:
         app._prepare_skirmish()
         assert(setup.signal_picker.selected == index and setup.options().signal_target == target)
         before = board.state.duplicate(true)
-    setup.apply_preset(2)
+    setup.apply_defaults()
+    setup.objective_picker.select(1)
+    setup._changed(true)
     assert(setup.signal_picker.selected == 0)
     setup.load_choices({"objective":1,"signal_target":999})
     assert(setup.signal_picker.selected == 0)

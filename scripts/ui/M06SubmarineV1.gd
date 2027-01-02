@@ -23,59 +23,8 @@ static func _mat(color: Color, metal: float, rough: float) -> StandardMaterial3D
 # No TIME uniform: replay and repair are deterministic across renderers.
 static func _soft_fx(kind: String,seed: float,opacity: float) -> ShaderMaterial:
     if not _fx_shaders.has(kind):
-        var shader:=Shader.new()
-        if kind=="smoke":
-            shader.code="""shader_type spatial;
-render_mode unshaded, cull_back, depth_draw_never, blend_mix;
-uniform float seed=0.0;
-uniform float opacity=0.75;
-uniform float phase=0.0;
-varying vec3 art_point;
-void vertex(){
-    art_point=VERTEX;
-    float rise=smoothstep(-0.48,0.42,VERTEX.z);
-    VERTEX.x+=0.048*rise*sin(6.2831853*phase+seed+7.0*VERTEX.z);
-    VERTEX.y+=0.038*rise*cos(6.2831853*phase+seed-6.0*VERTEX.z);
-}
-void fragment(){
-    float edge=smoothstep(0.02,0.88,abs(dot(normalize(NORMAL),normalize(VIEW))));
-    float cap=smoothstep(-0.52,-0.28,art_point.z)*(1.0-smoothstep(0.20,0.53,art_point.z));
-    float tick=6.2831853*phase;
-    float n=0.5+0.5*sin(14.0*art_point.x+seed+2.3*cos(11.0*art_point.z-tick))*cos(13.0*art_point.y-9.0*art_point.z+seed+tick);
-    float broad=0.5+0.5*cos(7.0*art_point.x-6.0*art_point.y+5.0*art_point.z+seed-tick);
-    float fine=0.5+0.5*cos(29.0*art_point.x+18.0*art_point.y-23.0*art_point.z+seed+tick);
-    float density=clamp(0.38*n+0.52*broad+0.10*fine,0.0,1.0);
-    ALBEDO=mix(vec3(0.12,0.145,0.17),vec3(0.45,0.47,0.49),density);
-    ALPHA=opacity*edge*cap*(0.43+0.57*density);
-}"""
-        else:
-            shader.code="""shader_type spatial;
-render_mode unshaded, cull_back, depth_draw_never, blend_mix;
-uniform float seed=0.0;
-uniform float opacity=0.95;
-uniform float phase=0.0;
-varying vec3 art_point;
-void vertex(){
-    art_point=VERTEX;
-    float tip=smoothstep(-0.32,0.50,VERTEX.z);
-    VERTEX.x+=0.075*tip*sin(6.2831853*phase+seed*3.0+8.0*VERTEX.z);
-    VERTEX.y+=0.055*tip*cos(6.2831853*phase-seed*2.0+6.0*VERTEX.z);
-}
-void fragment(){
-    float height=clamp(art_point.z+0.5,0.0,1.0);
-    float edge=smoothstep(0.025,0.67,abs(dot(normalize(NORMAL),normalize(VIEW))));
-    float tick=6.2831853*phase;
-    float bands=0.5+0.5*sin(13.0*art_point.x+9.0*art_point.y-20.0*height+seed*3.0+tick);
-    float swirl=0.5+0.5*cos(17.0*art_point.x-11.0*art_point.y+15.0*height+seed*2.0-tick);
-    float heat=clamp(0.72*(1.0-height)+0.24*bands+0.12*swirl,0.0,1.0);
-    vec3 red=vec3(0.88,0.16,0.025);
-    vec3 amber=vec3(1.0,0.49,0.065);
-    vec3 yellow=vec3(1.0,0.94,0.54);
-    ALBEDO=mix(mix(red,amber,smoothstep(0.12,0.60,heat)),yellow,smoothstep(0.56,0.98,heat));
-    float flicker=0.67+0.33*smoothstep(0.12,0.76,0.60*bands+0.40*swirl);
-    ALPHA=opacity*edge*(1.0-smoothstep(0.70,1.0,height))*flicker;
-}"""
-        _fx_shaders[kind]=shader
+        # Files, so that the ready-made submarine draws with these same ones.
+        _fx_shaders[kind]=load("res://assets/shaders/submarine_%s.gdshader" % kind)
     var material:=ShaderMaterial.new()
     material.shader=_fx_shaders[kind] as Shader
     material.set_shader_parameter("seed",seed)

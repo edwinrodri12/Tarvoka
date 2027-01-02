@@ -21,6 +21,7 @@ var view:SubViewport
 var camera:Camera3D
 
 func _initialize() -> void:
+    preload("res://tests/reduced_models.gd").buildings()
     call_deferred("_run")
 
 func _setup() -> void:

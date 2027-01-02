@@ -87,7 +87,7 @@ func _check_consumers() -> void:
 func _initialize() -> void:
 	var before := _snapshot()
 	var roles: Array = Profile.all_roles()
-	check(roles.size() == 32, "32 playable roles (got %d)" % roles.size())
+	check(roles.size() == 36, "36 playable roles (got %d)" % roles.size())
 	var defenders: Array = []
 	for role in roles:
 		defenders.append(Roles.make_unit("D", 1, Vector2i(1, 1), role))

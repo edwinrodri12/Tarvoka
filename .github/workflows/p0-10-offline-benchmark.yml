@@ -128,117 +128,34 @@ jobs:
           timeout --signal=TERM --kill-after=5s 120s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_combat_copies.gd 2>&1 | tee /tmp/p010/combat-copy.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/p010/combat-copy.log; then exit 1; fi
           grep -F 'PASS combat invalid action detachment' /tmp/p010/combat-copy.log
-          grep -F 'PASS combat copy parity: 6144 previews, 3072 attacks' /tmp/p010/combat-copy.log
+          grep -F 'PASS combat copy parity: 7776 previews, 3888 attacks' /tmp/p010/combat-copy.log
           timeout --signal=TERM --kill-after=5s 120s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_purchase_snapshot.gd 2>&1 | tee /tmp/p010/purchase-snapshot.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/p010/purchase-snapshot.log; then exit 1; fi
-          grep -F 'PASS purchase snapshot parity: 3552 exact comparisons, 888 legal purchases, 2664 detached denials' /tmp/p010/purchase-snapshot.log
+          grep -F 'PASS purchase snapshot parity: 3648 exact comparisons, 912 legal purchases, 2736 detached denials' /tmp/p010/purchase-snapshot.log
       - name: Enforce integrated logistics and movement snapshot contracts
         run: |
           set -euo pipefail
           timeout --signal=TERM --kill-after=5s 120s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_logistics_snapshots.gd 2>&1 | tee /tmp/p010/logistics-snapshot.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/p010/logistics-snapshot.log; then exit 1; fi
-          grep -F 'PASS logistics quote boundaries: 34960 base and 3200 truck comparisons' /tmp/p010/logistics-snapshot.log
-          grep -F 'PASS logistics resupply parity: 4224 exact snapshots, 1608 legal (1152 base, 456 truck), 2616 detached denials, 1224 authoritative services' /tmp/p010/logistics-snapshot.log
+          grep -F 'PASS logistics quote boundaries: 36000 base and 3600 truck comparisons' /tmp/p010/logistics-snapshot.log
+          grep -F 'PASS logistics resupply parity: 4752 exact snapshots, 1848 legal (1296 base, 552 truck), 2904 detached denials, 1416 authoritative services' /tmp/p010/logistics-snapshot.log
           timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_move_snapshots.gd 2>&1 | tee /tmp/p010/movement-snapshot.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/p010/movement-snapshot.log; then exit 1; fi
-          grep -F 'PASS movement snapshot parity: 11520 exact comparisons, 2228 legal, 9292 detached denials' /tmp/p010/movement-snapshot.log
+          grep -F 'PASS movement snapshot parity: 12960 exact comparisons, 2510 legal, 10450 detached denials' /tmp/p010/movement-snapshot.log
       - name: Paired A/B on the same runner, alternating execution order
         run: |
           set -euo pipefail
-          baseline=51e9469321242bf882c187e57ce2a36b44a055d1
+          # The computer just before its routes were kept from one order to the
+          # next (7c188b010). The first reference, 51e946932, predates rules
+          # approved since then (hidden submarines, saving for heavy units) and
+          # no longer compiles with them; it matched until 21a09ec5.
+          baseline=d420aa7ce98ba06ee03c0052377365f5037df12d
           git fetch --no-tags --depth=1 origin "$baseline"
-          cp scripts/core/BasicAI.gd /tmp/p010/optimized.gd
-          git show "$baseline:scripts/core/BasicAI.gd" > /tmp/p010/baseline.gd
-          cp scripts/core/Visibility.gd /tmp/p010/optimized-visibility.gd
-          git show "$baseline:scripts/core/Visibility.gd" > /tmp/p010/baseline-visibility.gd
-          # The historical file predates the paired sight API used by the
-          # shared current supply planner. Verify its exact bytes before
-          # adding an adapter that performs the original TWO traversals.
-          test "$(git hash-object /tmp/p010/baseline-visibility.gd)" = "$(git rev-parse "$baseline:scripts/core/Visibility.gd")"
-          # The current enemy inspector also requests a fresh optional
-          # sight output. Preserve the historical observation body exactly:
-          # rename only its declaration, then adapt via a separate wrapper
-          # which performs the historical extra traversal when requested.
-          python3 - <<'PY'
-          from pathlib import Path
-          path=Path('/tmp/p010/baseline-visibility.gd')
-          text=path.read_text()
-          original='static func observed_state(state: Dictionary, faction: int) -> Dictionary:'
-          renamed='static func _historical_observed_state(state: Dictionary, faction: int) -> Dictionary:'
-          assert text.count(original)==1 and renamed not in text
-          text=text.replace(original,renamed,1)
-          # F2 (#1857) changed the sight RULE: owned economy sites see nearby
-          # cells. Both arms must play the same rules for the exact state
-          # digests, so keep the historical unit-sight body byte-for-byte
-          # and add the site sight in a separate wrapper below.
-          original='static func visible_cells(state: Dictionary, faction: int) -> Dictionary:'
-          renamed='static func _historical_visible_cells(state: Dictionary, faction: int) -> Dictionary:'
-          assert text.count(original)==1 and renamed not in text
-          path.write_text(text.replace(original,renamed,1))
-          PY
-          site_radius="$(sed -n 's/^const SITE_VISION_RADIUS := \([0-9][0-9]*\)$/\1/p' /tmp/p010/optimized-visibility.gd)"
-          test -n "$site_radius"
-          cat >> /tmp/p010/baseline-visibility.gd <<'LEGACY_SIGHT_API'
-
-          static func observed_state(state: Dictionary, faction: int, sight_out: Variant = null) -> Dictionary:
-              if sight_out is Dictionary:
-                  sight_out.clear()
-                  if enabled(state) and faction in [0,1] and state.get("units") is Array:
-                      sight_out["visible"]=visible_cells(state,faction)
-              return _historical_observed_state(state,faction)
-
-          
-          static func sight_snapshot(state: Dictionary, faction: int) -> Dictionary:
-              return {"visible":visible_cells(state,faction),"explored":explored_cells(state,faction)}
-
-          # Current Session may own its snapshot. The historical arm must
-          # still execute the original copying exploration implementation.
-          static func update_exploration_owned(state: Dictionary) -> Dictionary:
-              return update_exploration(state)
-
-          # Current inspector API: explored map for an already computed sight.
-          static func explored_from(state: Dictionary, faction: int, visible: Dictionary) -> Dictionary:
-              var result: Dictionary = visible.duplicate()
-              if not enabled(state) or faction not in [0, 1]:
-                  return result
-              var explored = state.get("explored", {})
-              if not explored is Dictionary or not explored.get(str(faction), []) is Array:
-                  return result
-              for cell in explored.get(str(faction), []):
-                  if cell is Vector2i and Rules.inside(cell, state.get("terrain", [])):
-                      result[cell] = true
-              return result
-          LEGACY_SIGHT_API
-          cat >> /tmp/p010/baseline-visibility.gd <<LEGACY_SITE_SIGHT
-
-          # F2 rule adapter: same owned-site sight as the current rules, added
-          # after the historical unit sight (identical row-major order).
-          static func visible_cells(state: Dictionary, faction: int) -> Dictionary:
-              var visible: Dictionary = _historical_visible_cells(state, faction)
-              if faction not in [0, 1] or not state.get("units") is Array or not enabled(state):
-                  return visible
-              var terrain: Array = state.get("terrain", []) if state.get("terrain") is Array else []
-              if not Rules.valid_terrain(terrain):
-                  return visible
-              var dimensions: Vector2i = Rules.map_size(terrain)
-              var economy: Variant = state.get("economy")
-              if not economy is Dictionary or not economy.get("sites") is Array:
-                  return visible
-              var radius: int = ${site_radius}
-              for site in economy["sites"]:
-                  if not site is Dictionary or not site.get("pos") is Vector2i or not site.get("owner") is int or not site.get("kind") is String:
-                      continue
-                  if site["owner"] != faction or not Rules.inside(site["pos"], terrain):
-                      continue
-                  var center: Vector2i = site["pos"]
-                  for y in range(maxi(0, center.y - radius), mini(dimensions.y - 1, center.y + radius) + 1):
-                      var span: int = radius - absi(y - center.y)
-                      for x in range(maxi(0, center.x - span), mini(dimensions.x - 1, center.x + span) + 1):
-                          var cell := Vector2i(x, y)
-                          if not visible.has(cell) and _clear_los(terrain, center, cell):
-                              visible[cell] = true
-              return visible
-          LEGACY_SITE_SIGHT
+          for module in BasicAI Visibility; do
+            suffix=""; if [ "$module" = Visibility ]; then suffix=-visibility; fi
+            cp "scripts/core/$module.gd" "/tmp/p010/optimized$suffix.gd"
+            git show "$baseline:scripts/core/$module.gd" > "/tmp/p010/baseline$suffix.gd"
+          done
           trap 'cp /tmp/p010/optimized.gd scripts/core/BasicAI.gd; cp /tmp/p010/optimized-visibility.gd scripts/core/Visibility.gd' EXIT
           for variant in baseline optimized optimized baseline; do
             cp "/tmp/p010/$variant.gd" scripts/core/BasicAI.gd

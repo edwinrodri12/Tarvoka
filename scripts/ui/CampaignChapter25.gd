@@ -17,10 +17,10 @@ func _ready() -> void:
     briefing = {
         "title":"25 · ALAS SOBRE LAS CENIZAS","faction":3,
         "opening":"CONTROL SOLAR: Los equipos civiles siguen en tierra. Dos drones se acercan por corredores separados y una batería cubre la carretera.",
-        "objective":"Desactiva la batería terrestre y derriba ambos drones antes de que lleguen a NORTE o SUR. Protege al A05 y al G13.",
-        "optional":"Hay un disparo inicial por unidad. Con el A05 o el G13 seleccionado, toca APOYO y el G16 adyacente para tomar munición de su reserva.",
+        "objective":"Desactiva la batería terrestre y derriba ambos drones antes de que lleguen a NORTE o SUR. Protege al helicóptero de ataque y al antiaéreo.",
+        "optional":"Hay un disparo inicial por unidad. Con el helicóptero de ataque o el antiaéreo seleccionado, toca APOYO y el camión logístico adyacente para tomar munición de su reserva.",
         "locked":"Finaliza el capítulo 24 para defender los corredores.",
-        "victory":"VICTORIA · CORREDORES ABIERTOS Y A05 DESBLOQUEADO",
+        "victory":"VICTORIA · CORREDORES ABIERTOS Y HELICÓPTERO DE ATAQUE DESBLOQUEADO",
         "setup":Mission.begin.bind(reinforced),"events":Mission.EVENTS,"choices":{},
         "markers":{Mission.NORTH:"NORTE",Mission.SOUTH:"SUR",Vector2i(2,4):"PISTA"},
         "failures":{"breach":"Un dron alcanzó el corredor civil.","defense":"El corredor perdió una de sus defensas.","deadline":"Se agotó el plazo de reapertura."}

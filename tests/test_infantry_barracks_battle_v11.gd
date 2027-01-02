@@ -15,6 +15,7 @@ const Markers=preload("res://scripts/ui/SiteOverlayData.gd")
 const Painter=preload("res://scripts/ui/SiteOverlayPainter.gd")
 
 func _initialize() -> void:
+    preload("res://tests/reduced_models.gd").buildings()
     call_deferred("_run")
 
 func _frames(n: int=8) -> void:

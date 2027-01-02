@@ -21,6 +21,7 @@ const VARIANTS := {
     "M04":["M03","fragata"]
 }
 const ACTIVE := ["G01","G03","G04","G05","G06","G07","G11","G13","G15","G16",
+    "G17","G18","G19","G20",
     "A01","A02","A04","A05","A06","A07","A08",
     "M01","M03","M05","M06","M07","M08"]
 const PROPOSED_NAVAL_LOGISTICS := "M09"

@@ -8,6 +8,7 @@ const Combat = preload("res://scripts/core/BattleActions.gd")
 const Turns = preload("res://scripts/core/Turns.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
+const Tape = preload("res://scripts/core/ActionTape.gd")
 
 static func unit(field: Dictionary, id: String) -> Dictionary:
     for item in field["units"]:
@@ -40,8 +41,21 @@ static func fire(field: Dictionary, source: String, target: String, side: int,
         Rules.map_size(terrain),terrain)
     if not shot["valid"]:
         return false
+    if Tape.listening():
+        Tape.fired(field["units"],shot,source,target)
     field["units"] = shot["units"]
     return true
+
+# Whom the rival fires at, in the order of its plan. At the highest level it
+# finishes off first whoever it can (CampaignLevel).
+static func targets(field: Dictionary, source: String, plan: Array) -> Array:
+    if not field.get("finishes",false):
+        return plan
+    var terrain: Array = field["terrain"]
+    var doomed: Array = plan.filter(func(id):
+        var shot: Dictionary = Combat.attack(field["units"],source,id,1,false,Rules.map_size(terrain),terrain)
+        return shot["valid"] and unit({"units":shot["units"]},id)["hp"] <= 0)
+    return doomed+plan.filter(func(id): return id not in doomed)
 
 static func occupy(field: Dictionary, ownership: Dictionary, side: int) -> void:
     for actor in field["units"]:

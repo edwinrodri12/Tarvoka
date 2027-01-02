@@ -10,6 +10,10 @@ const ReconStore = preload("res://scripts/core/CampaignReconStore.gd")
 const Board = preload("res://scripts/ui/CampaignRescueBoard.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Navigation = preload("res://scripts/ui/CampaignNavigation.gd")
+const Shell = preload("res://scripts/ui/CampaignBattleShell.gd")
+const Level = preload("res://scripts/core/CampaignLevel.gd")
+const Tape = preload("res://scripts/core/ActionTape.gd")
+const TERMS := "12 turnos · Rescate civil · Sin ataques"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
@@ -27,6 +31,7 @@ var reachable: Dictionary = {}
 var board: Control
 var columns: BoxContainer
 var progress_label: Label
+var terms_label: Label
 var objective_label: Label
 var dialogue_label: Label
 var radio_history: RadioLog
@@ -42,6 +47,7 @@ var restart_dialog: ConfirmationDialog
 var recovery_dialog: CheckpointReview
 var action_footer: VBoxContainer
 var sidebar_scroll: ScrollContainer
+var shell: Shell
 
 func _ready() -> void:
     theme = Chrome.create_theme()
@@ -74,7 +80,7 @@ func _ready() -> void:
     var kicker := _label(title_box,"SINDICATO VIOLETA  /  RED DE MERIDIAN",12)
     kicker.add_theme_color_override("font_color",Chrome.GOLD)
     _label(title_box,"03 · NUDO SIETE",21)
-    _button(header,"VOLVER",_back)
+    var return_button := _button(header,"VOLVER",_back)
     columns = BoxContainer.new()
     columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
     columns.add_theme_constant_override("separation",10)
@@ -85,7 +91,6 @@ func _ready() -> void:
     board.size_flags_stretch_ratio = 1.8
     columns.add_child(board)
     board.cell_pressed.connect(_cell_pressed)
-    _button(header,"3D / 2D",board.toggle_native_view)
     var sidebar := PanelContainer.new()
     sidebar.custom_minimum_size.x = 300
     sidebar.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -107,7 +112,7 @@ func _ready() -> void:
     progress_label = _label(panel,"",19)
     progress_label.add_theme_color_override("font_color",Chrome.GOLD)
     objective_label = _label(panel,"Repara la subestación S y después el hospital H con ingenieros. Verifica la salida E. El archivo A es opcional.",16)
-    _label(panel,"12 turnos · Rescate civil · Sin ataques",13)
+    terms_label = _label(panel,TERMS,13)
     selection_label = _label(panel,"",15)
     dialogue_label = _label(panel,"CENTRO DE CONTROL: El hospital depende de la subestación. Restablece el suministro y abre una salida segura.",15)
     radio_history = RadioLog.new()
@@ -117,7 +122,7 @@ func _ready() -> void:
     dialogue_label.add_theme_color_override("font_color",Chrome.MUTED)
     notice_label = _label(panel,"",14)
     notice_label.add_theme_color_override("font_color",Chrome.GOLD)
-    _label(panel,"I1/I2: Ingenieros · G1/G2: Guardia · S/H: reparación · A: archivo · E: salida · X: escombros. Azul: movimiento.",12)
+    _label(panel,"I1/I2: Ingenieros · G1/G2: Guardia · V1: helicóptero · S/H: reparación · A: archivo · E: salida · X: escombros. Azul: movimiento.",12)
     # Keep essential controls visible even when the narrative panel scrolls.
     action_footer = VBoxContainer.new()
     action_footer.add_theme_constant_override("separation",5)
@@ -133,7 +138,7 @@ func _ready() -> void:
     restart_dialog = ConfirmationDialog.new()
     restart_dialog.title = "Reiniciar rescate"
     Chrome.style_confirmation(restart_dialog,"Reiniciar capítulo","Cancelar","danger")
-    restart_dialog.dialog_text = "Se reemplazará solo el checkpoint de C03. La campaña completada y las partidas libres no se modificarán."
+    restart_dialog.dialog_text = "Se reemplazará solo el avance de esta misión. La campaña completada y las partidas libres no se modificarán."
     restart_dialog.confirmed.connect(_restart_confirmed)
     add_child(restart_dialog)
     recovery_dialog = CheckpointReview.new()
@@ -141,6 +146,16 @@ func _ready() -> void:
     recovery_dialog.canceled.connect(_cancel_recovery)
     add_child(Navigation.new(_back, _cancel_for_system_back, [recovery_dialog, restart_dialog]))
     add_child(recovery_dialog)
+    # Warnings stay in sight when the briefing is closed.
+    notice_label.reparent(action_footer)
+    action_footer.move_child(notice_label,0)
+    shell = Shell.new({"title":"03 · NUDO SIETE","faction":4,"board":board,"native":board.native_board,
+        "side":sidebar,"briefing":sidebar_scroll,"legacy":margin,"back":return_button,
+        "archive":[restart_button],"resync":_refresh,"status":_shell_status,"mission":func() -> Dictionary: return mission,"again":_new_mission,
+        "saved":func() -> bool: return mission.is_empty() and not report.get("state",{}).is_empty(),"begin":_begin,"resolved":func() -> bool: return mission.get("status") == "completed","lost":func() -> bool: return mission.get("status") == "failed",
+        "radio":func() -> String: return dialogue_label.text,
+        "waiting":func() -> bool: return not _active()})
+    add_child(shell)
     get_viewport().size_changed.connect(_layout)
     _layout()
     report = CheckpointReview.read_report(checkpoint_path, Store.load_report)
@@ -227,7 +242,7 @@ func _new_mission(replace_unreadable: bool = false) -> void:
         if checkpoint_path == completion_path or not Access.remember_c03(mission,completion_path):
             notice_label.text = "No se pudo preservar la misión completada. No se reinició."
             return
-    var fresh: Dictionary = Mission.start()
+    var fresh: Dictionary = Level.open(Mission.start(),Level.Difficulty.preferred(),Mission.CHAPTER)
     if fresh.is_empty() or not Store.save(fresh,checkpoint_path):
         notice_label.text = "No se pudo guardar el inicio. Vuelve a intentarlo."
         return
@@ -269,6 +284,7 @@ func _cell_pressed(cell: Vector2i) -> void:
     _refresh()
 
 func _apply(action: Dictionary, keep_selection: bool = false) -> bool:
+    var steps: Array = Tape.end()
     if not action.get("valid",false):
         notice_label.text = "Orden no válida. No se modificó la misión."
         return false
@@ -280,16 +296,18 @@ func _apply(action: Dictionary, keep_selection: bool = false) -> bool:
     if not keep_selection:
         selected = ""
     pending = Vector2i(-1,-1)
-    notice_label.text = "Checkpoint guardado."
+    notice_label.text = "Avance guardado."
     if Mission.available_unlocks(mission) == ["G05"]:
         if checkpoint_path == completion_path or not Access.remember_c03(mission,completion_path):
             notice_label.text = "Misión guardada; no se pudo archivar el desbloqueo. No reinicies sin preservarlo."
     _restore_dialogue()
+    board.tell(steps)
     _refresh()
     return true
 
 func _confirm() -> void:
     if _active() and reachable.has(pending):
+        Tape.begin()
         _apply(Mission.move(mission,selected,pending),true)
 
 func _cancel() -> void:
@@ -299,12 +317,14 @@ func _cancel() -> void:
 
 func _end_turn() -> void:
     if _active() and pending.x < 0:
+        Tape.begin()
         _apply(Mission.end_turn(mission))
 
 func _site() -> void:
     if _active() and pending.x < 0:
         var action: String = Mission.site_action(mission,selected)
         if not action.is_empty():
+            Tape.begin()
             _apply(Mission.perform_site_action(mission,selected,action))
 
 func _ask_restart() -> void:
@@ -317,17 +337,18 @@ func _restart_confirmed() -> void:
 
 func _back() -> void:
     get_tree().set_meta("tarvoka_return_to_story",4 if mission.get("status") == "completed" else 3)
-    get_tree().change_scene_to_file.call_deferred("res://scenes/Main.tscn")
+    Shell.Curtain.leave(get_tree(),3)
 
 func _refresh() -> void:
     radio_history.sync_state(mission)
     var started: bool = not mission.is_empty()
-    view = Mission.observed(mission if started else Mission.start())
+    view = Mission.observed(mission if started else Level.open(Mission.start(),Level.Difficulty.preferred(),Mission.CHAPTER))
     if view.is_empty():
         return
     var active: bool = _active()
     reachable = _compute_reachable()
     board.set_snapshot(view,selected,pending,reachable,active)
+    terms_label.text = Level.say(TERMS,Level.of(mission) if started else Level.Difficulty.preferred(),Mission.CHAPTER)
     progress_label.text = "Turno %d/%d · %d restantes" % [view["turn"],view["limit"],view["limit"]-view["turn"]+1]
     objective_label.text = "Subestación S: %s\nHospital H: %s\nArchivo A (opcional): %s\nSalida E: %s" % [
         "REPARADA" if "substation" in view["repaired"] else "PENDIENTE",
@@ -335,10 +356,10 @@ func _refresh() -> void:
         "RECUPERADO" if view["archive_recovered"] else "PENDIENTE",
         "VERIFICADA" if view["status"] == "completed" else "PENDIENTE"]
     if started and mission["status"] == "completed":
-        progress_label.text = "MISIÓN COMPLETADA · G05 Ingeniero"
+        progress_label.text = "MISIÓN COMPLETADA · Ingeniero"
     elif started and mission["status"] == "failed":
         progress_label.text = "MISIÓN INCOMPLETA · "+("Plazo agotado" if view["failure"] == "timeout" else "Ingenieros perdidos")
-    selection_label.text = "Selecciona un ingeniero o guardia." if active else "Primero la energía, después la evacuación. El archivo no es obligatorio."
+    selection_label.text = "Selecciona una unidad." if active else "Primero la energía, después la evacuación. El archivo no es obligatorio."
     for unit in view["field"]["units"]:
         if unit["id"] == selected:
             var availability: String = "Acción consumida" if unit["acted"] else ("Puede actuar" if unit.get("moved",false) else "Movimiento %d · acción disponible" % unit["move_points"])
@@ -359,8 +380,16 @@ func _refresh() -> void:
     end_button.visible = active
     site_button.visible = active
     restart_button.visible = started
+    notice_label.visible = not notice_label.text.is_empty()
+    shell.sync()
+
+func _shell_status() -> String:
+    var line: String = progress_label.text
+    return line+"\n"+selection_label.text if _active() and not selected.is_empty() else line
 
 func _cancel_for_system_back() -> bool:
+    if shell.go_back():
+        return true
     if pending == Vector2i(-1,-1):
         return false
     _cancel()

@@ -4,6 +4,8 @@ extends PanelContainer
 signal closed
 signal playback_pause_changed(paused: bool)
 signal replay_requested
+# Where its last button leads.
+var way_out:="VOLVER AL MAPA"
 const Chrome=preload("res://scripts/ui/GameUiTheme.gd")
 const Style=preload("res://scripts/ui/VisualStyle.gd")
 const Backdrop=preload("res://scripts/ui/GameUiBackdrop.gd")
@@ -14,6 +16,62 @@ const PAGES: Array[Dictionary]=[
     {"title":"CORREDOR DE ARVEN","text":"Alianza Norte y Pacto Escarlata preparan un ejercicio conjunto. Las órdenes son claras: comprobar las comunicaciones y asegurar las balizas. La munición es de simulación.","factions":[0,1]},
     {"title":"ANTES DEL PRIMER DISPARO","text":"La red sigue en pie. Ocho banderas dependen de ella. Hoy comienza una historia en la que proteger una posición será más sencillo que encontrar una paz duradera.","factions":[0,1,2,3,4,5,6,7]}
 ]
+# What is behind the words: real views of the maps of the game, two for each
+# page, that come slowly closer and melt into one another. Only the clock of the
+# screen moves them, so a pause stops them too. Without them the plain backdrop
+# remains. tools/art/prologue_views.gd keeps them compressed.
+class Reel extends Control:
+    const FADE := 1.5
+    const CLOSER := 0.13
+    # Where each view goes while it is seen, as a part of what it can move.
+    const WAYS: Array[Vector2] = [Vector2(1,0.4),Vector2(-1,0.2),Vector2(0.6,-0.8),Vector2(-0.8,-0.4)]
+    var count := 0
+    var _now := -1
+    var _before := -1
+    var _along := 0.0
+    var _fade := 1.0
+    var _pictures := {} # Only the one that is seen and the one that leaves.
+
+    static func path(index: int) -> String:
+        return "res://assets/ui/story/prologue%d.res" % index
+
+    # Halted, the clock could not finish a change of view: then it is a cut.
+    func show_at(seconds: float, span: float, moving: bool) -> void:
+        var index := clampi(int(seconds/span),0,count-1)
+        if index != _now:
+            _before = _now if moving else -1
+            _now = index
+            for old in _pictures.keys():
+                if old != _now and old != _before:
+                    _pictures.erase(old)
+            if not _pictures.has(index) and ResourceLoader.exists(path(index)):
+                _pictures[index] = load(path(index))
+        _along = clampf(seconds-index*span,0.0,span)/span
+        _fade = clampf(_along*span/FADE,0.0,1.0) if _before >= 0 else 1.0
+        queue_redraw()
+
+    func forget() -> void:
+        _now = -1
+        _before = -1
+        _pictures.clear()
+
+    func _draw() -> void:
+        if _fade < 1.0:
+            _view(_before,1.0+_along,1.0)
+        _view(_now,_along,smoothstep(0.0,1.0,_fade))
+
+    func _view(index: int, along: float, alpha: float) -> void:
+        var picture: Texture2D = _pictures.get(index)
+        if picture == null or size.x < 1.0 or size.y < 1.0:
+            return
+        var whole: Vector2 = picture.get_size()
+        # Fills the screen whatever its shape, and never shows an edge.
+        var part: Vector2 = size*minf(whole.x/size.x,whole.y/size.y)*(0.97-CLOSER*0.5*along)
+        var room: Vector2 = (whole-part)*0.5
+        var step: Vector2 = (room/1.5).min(whole*0.035)
+        draw_texture_rect_region(picture,Rect2(Vector2.ZERO,size),Rect2(room+WAYS[index%WAYS.size()]*step*(along-0.5),part),Color(1,1,1,alpha))
+
+const VIEWS_PER_PAGE: int=2
 var page: int=0
 var elapsed: float=0.0
 var _playing: bool=false
@@ -30,92 +88,91 @@ var _crests: Array[TextureRect]=[]
 var _card: VBoxContainer
 var _fade: Tween
 var _scroll: ScrollContainer
-var _body: BoxContainer
 var _emblem_grid: GridContainer
+var _reel: Reel
+var _shade: TextureRect
 
 func _ready() -> void:
     theme=Chrome.create_theme()
     mouse_filter=Control.MOUSE_FILTER_STOP
     set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-    add_theme_stylebox_override("panel",Chrome.box_style(Chrome.BACKGROUND,Chrome.EDGE_BRIGHT,0,12))
+    add_theme_stylebox_override("panel",StyleBoxEmpty.new())
     var background:=Backdrop.new()
     background.mode="command"
     background.mouse_filter=Control.MOUSE_FILTER_IGNORE
     add_child(background)
+    _reel=Reel.new()
+    _reel.name="VistasDelPrologo"
+    _reel.count=PAGES.size()*VIEWS_PER_PAGE
+    _reel.mouse_filter=Control.MOUSE_FILTER_IGNORE
+    _reel.clip_contents=true
+    add_child(_reel)
+    _shade=TextureRect.new()
+    _shade.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+    _shade.mouse_filter=Control.MOUSE_FILTER_IGNORE
+    _shade.texture=_dusk()
+    add_child(_shade)
+    var frame:=MarginContainer.new()
+    for side in ["left","right","top","bottom"]:
+        frame.add_theme_constant_override("margin_"+side,16)
+    add_child(frame)
     var column:=VBoxContainer.new()
-    column.add_theme_constant_override("separation",10)
-    add_child(column)
+    column.add_theme_constant_override("separation",8)
+    frame.add_child(column)
     var header:=HBoxContainer.new()
     column.add_child(header)
     var mark:=Label.new()
     mark.text="TARVOKA · PRÓLOGO"
     mark.add_theme_color_override("font_color",Chrome.GOLD)
-    mark.add_theme_font_size_override("font_size",14)
+    mark.add_theme_font_size_override("font_size",15)
     mark.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+    _shadowed(mark)
     header.add_child(mark)
     _skip=_button(header,"OMITIR",close)
-    _skip.custom_minimum_size.x=100
+    _skip.custom_minimum_size.x=110
     _skip.size_flags_horizontal=Control.SIZE_SHRINK_END
-    _page_label=Label.new()
-    _page_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-    _page_label.add_theme_color_override("font_color",Chrome.MUTED)
-    column.add_child(_page_label)
-    _progress=ProgressBar.new()
-    _progress.max_value=float(PAGES.size())*SECONDS_PER_PAGE
-    _progress.show_percentage=false
-    _progress.custom_minimum_size.y=7
-    column.add_child(_progress)
-    var panel:=PanelContainer.new()
-    panel.size_flags_vertical=Control.SIZE_EXPAND_FILL
-    panel.add_theme_stylebox_override("panel",Chrome.box_style(Color("#0C202FEB"),Chrome.EDGE,8,14))
-    column.add_child(panel)
     _scroll=ScrollContainer.new()
     _scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
     _scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
-    panel.add_child(_scroll)
+    column.add_child(_scroll)
     _card=VBoxContainer.new()
     _card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-    _card.add_theme_constant_override("separation",15)
+    _card.size_flags_vertical=Control.SIZE_EXPAND_FILL
+    _card.alignment=BoxContainer.ALIGNMENT_END
     _scroll.add_child(_card)
-    _heading=Label.new()
-    _heading.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-    _heading.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-    _heading.add_theme_font_size_override("font_size",25)
-    _heading.add_theme_color_override("font_color",Chrome.GOLD)
-    _card.add_child(_heading)
-    _body=BoxContainer.new()
-    _body.vertical=true
-    _body.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-    _body.add_theme_constant_override("separation",16)
-    _card.add_child(_body)
-    var emblem_grid:=GridContainer.new()
-    _emblem_grid=emblem_grid
-    emblem_grid.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-    emblem_grid.columns=4
-    emblem_grid.add_theme_constant_override("h_separation",6)
-    emblem_grid.add_theme_constant_override("v_separation",6)
-    _body.add_child(emblem_grid)
+    _emblem_grid=GridContainer.new()
+    _emblem_grid.add_theme_constant_override("h_separation",10)
+    _emblem_grid.add_theme_constant_override("v_separation",6)
+    _card.add_child(_emblem_grid)
     for i in range(Style.FACTIONS.size()):
         var crest:=TextureRect.new()
         crest.texture=Style.emblem_texture(i)
-        crest.custom_minimum_size=Vector2(40,72)
-        crest.size_flags_horizontal=Control.SIZE_EXPAND_FILL
         crest.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
         crest.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
         crest.mouse_filter=Control.MOUSE_FILTER_IGNORE
         crest.tooltip_text=str(Style.FACTIONS[i]["name"])
-        emblem_grid.add_child(crest)
+        _emblem_grid.add_child(crest)
         _crests.append(crest)
+    _page_label=Label.new()
+    _page_label.add_theme_font_size_override("font_size",14)
+    _page_label.add_theme_color_override("font_color",Chrome.TEXT)
+    _shadowed(_page_label)
+    _card.add_child(_page_label)
+    _heading=Label.new()
+    _heading.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+    _heading.add_theme_color_override("font_color",Chrome.GOLD)
+    _shadowed(_heading)
+    _card.add_child(_heading)
     _copy=Label.new()
     _copy.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-    _copy.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-    _copy.add_theme_font_size_override("font_size",18)
     _copy.add_theme_color_override("font_color",Chrome.TEXT)
-    _copy.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-    _copy.size_flags_stretch_ratio=1.2
-    _copy.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-    _body.add_child(_copy)
-    _body.move_child(_copy,0)
+    _shadowed(_copy)
+    _card.add_child(_copy)
+    _progress=ProgressBar.new()
+    _progress.max_value=float(PAGES.size())*SECONDS_PER_PAGE
+    _progress.show_percentage=false
+    _progress.custom_minimum_size.y=5
+    column.add_child(_progress)
     var actions:=HBoxContainer.new()
     actions.add_theme_constant_override("separation",6)
     column.add_child(actions)
@@ -128,21 +185,34 @@ func _ready() -> void:
     hide()
     set_process(false)
 
+# Dark under the words and the buttons; clear where the land is looked at.
+static func _dusk() -> GradientTexture2D:
+    var shades:=Gradient.new()
+    shades.offsets=PackedFloat32Array([0.0,0.16,0.38,0.70,1.0])
+    shades.colors=PackedColorArray([Color(0.02,0.05,0.08,0.72),Color(0.02,0.05,0.08,0.10),
+        Color(0.02,0.05,0.08,0.12),Color(0.02,0.05,0.08,0.80),Color(0.02,0.05,0.08,0.96)])
+    var picture:=GradientTexture2D.new()
+    picture.gradient=shades
+    picture.width=8
+    picture.height=256
+    picture.fill_to=Vector2(0,1)
+    return picture
+
+static func _shadowed(label: Label) -> void:
+    label.add_theme_color_override("font_shadow_color",Color(0,0,0,0.75))
+    label.add_theme_constant_override("shadow_offset_y",2)
+
 func _reflow() -> void:
-    if not is_instance_valid(_body):
+    if not is_instance_valid(_card):
         return
     var wide: bool=size.x>size.y*1.15
     var compact: bool=wide and size.y<=480.0
-    _body.vertical=not wide
-    _heading.add_theme_font_size_override("font_size",21 if compact else 29)
-    _copy.add_theme_font_size_override("font_size",16 if compact else (22 if wide else 18))
-    _copy.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT if wide else HORIZONTAL_ALIGNMENT_CENTER
-    _card.add_theme_constant_override("separation",8 if compact else 15)
-    _body.add_theme_constant_override("separation",12 if compact else 22)
-    _emblem_grid.columns=4
+    _heading.add_theme_font_size_override("font_size",23 if compact else (34 if wide else 27))
+    _copy.add_theme_font_size_override("font_size",16 if compact else (22 if wide else 19))
+    _card.add_theme_constant_override("separation",4 if compact else 8)
+    _emblem_grid.columns=8 if wide else 4
     for crest in _crests:
-        crest.custom_minimum_size=Vector2(38,42 if compact else (100 if wide else 72))
-
+        crest.custom_minimum_size=Vector2.ONE*(38 if compact else (64 if wide else 58))
 func _button(parent: Node,label: String,callback: Callable) -> Button:
     var button:=Button.new()
     button.text=label
@@ -155,6 +225,7 @@ func _button(parent: Node,label: String,callback: Callable) -> Button:
 func open() -> void:
     elapsed=0.0
     _playing=true
+    _reel.forget()
     show()
     _reflow()
     _show_page(0,false)
@@ -170,6 +241,7 @@ func close() -> void:
         _fade.kill()
     _fade=null
     hide()
+    _reel.forget()
     closed.emit()
 
 func next_page() -> void:
@@ -200,6 +272,7 @@ func _process(delta: float) -> void:
         return
     elapsed=minf(elapsed+delta,float(PAGES.size())*SECONDS_PER_PAGE)
     _progress.value=elapsed
+    _reel.show_at(elapsed,SECONDS_PER_PAGE/VIEWS_PER_PAGE,true)
     var next: int=mini(int(elapsed/SECONDS_PER_PAGE),PAGES.size()-1)
     if next!=page:
         _show_page(next,true)
@@ -216,9 +289,10 @@ func _show_page(index: int,animate: bool) -> void:
     for i in range(_crests.size()):
         _crests[i].visible=i in content["factions"]
     _previous.disabled=page==0
-    _next.text="VOLVER AL MAPA" if page==PAGES.size()-1 else "SIGUIENTE"
+    _next.text=way_out if page==PAGES.size()-1 else "SIGUIENTE"
     _pause.text="PAUSAR" if _playing else "SEGUIR"
     _progress.value=elapsed
+    _reel.show_at(elapsed,SECONDS_PER_PAGE/VIEWS_PER_PAGE,_playing)
     _scroll.scroll_vertical=0
     if _fade!=null and _fade.is_valid():
         _fade.kill()

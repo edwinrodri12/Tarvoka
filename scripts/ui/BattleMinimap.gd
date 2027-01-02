@@ -17,6 +17,8 @@ const ThreatPainter = preload("res://scripts/ui/ThreatAwarenessPainter.gd")
 const ComparisonPainter = preload("res://scripts/ui/DestinationComparisonPainter.gd")
 const CampOverlay = preload("res://scripts/ui/CampMapOverlay.gd")
 
+const Relief = preload("res://scripts/ui/ReliefMap.gd")
+
 const PROJECTION_CACHE_META := &"_tarvoka_minimap_projection_cache"
 
 var board: Control = null
@@ -27,6 +29,7 @@ var shared_projection_reuse_count := 0
 var last_state_hash := -1
 var cached_snapshot: Dictionary = {}
 var terrain_texture: Texture2D = null
+var relief := Relief.new() # The same tiles, drawn under the marks.
 var cache_rebuild_count := 0
 var cache_reuse_count := 0
 var terrain_raster_count := 0 # Actual ImageTexture allocations.
@@ -34,6 +37,10 @@ var terrain_raster_reuse_count := 0 # Reused across changed snapshots.
 # Optional grid-space footprint from a separate read-only 3D camera.
 var _projected_viewport_enabled := false
 var _projected_viewport := PackedVector2Array()
+
+func _init() -> void:
+    relief.show_behind_parent = true
+    add_child(relief)
 
 func _ready() -> void:
     custom_minimum_size = Vector2(220, 138)
@@ -94,7 +101,8 @@ static func safe_snapshot(state: Dictionary, viewer: int = 0,
     var result: Dictionary = {"size":dims,"tiles":[],"units":[],"sites":[],"nodes":[],"alerts":[],"weather":Weather.from_state(state),
         "biome":Winter.from_state(state),
         # Public cosmetic identities are independent of engine side IDs.
-        "side_colors":[Identity.color_for(state,0),Identity.color_for(state,1)]}
+        "side_colors":Identity.SEATS.slice(0,Identity.SEAT+Identity.Commands.count(state["economy"])).map(func(seat): return Identity.color_for(state,seat))
+            if Identity.Commands.present(state.get("economy")) else [Identity.color_for(state,0),Identity.color_for(state,1)]}
     if viewer not in [0,1] or not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]):
         result["size"] = Vector2i.ZERO
         return result
@@ -118,9 +126,9 @@ static func safe_snapshot(state: Dictionary, viewer: int = 0,
             continue
         var cell: Vector2i = unit["pos"]
         var faction: int = unit["faction"]
-        if faction != viewer and fog and not visible.has(cell):
+        if fog and not Visibility.sees(state,viewer,visible,unit):
             continue
-        result["units"].append({"pos":cell,"faction":faction})
+        result["units"].append({"pos":cell,"faction":Identity.seat_of(state,unit,faction),"own":faction == viewer})
     # Preserve the existing explored-only minimap contract. Unknown or
     # malformed owners use the same uncolored marker as a hidden owner;
     # never coerce a string/bool to a visible faction color.
@@ -134,7 +142,7 @@ static func safe_snapshot(state: Dictionary, viewer: int = 0,
                 continue
             var actual: Variant = site.get("owner")
             var owner: int = actual if actual is int and actual in [-1,0,1] and (not fog or visible.has(cell) or actual == viewer) else -1
-            result["sites"].append({"pos":cell,"owner":owner})
+            result["sites"].append({"pos":cell,"owner":Identity.seat_of(state,site,owner)})
     var control: Variant = state.get("control")
     if control is Dictionary and control.get("nodes") is Array:
         for node in control["nodes"]:
@@ -328,16 +336,17 @@ func _draw() -> void:
     if bounds.size.x <= 0:
         return
     var tile := bounds.size / Vector2(dims)
-    draw_rect(Rect2(Vector2.ZERO,size),Color("#0B1821"))
-    if terrain_texture != null:
-        # One draw command instead of up to 1,200 tiled rectangles; camera
-        # movement only changes the viewport outline and existing markers.
-        draw_texture_rect(terrain_texture,bounds,false)
+    # One draw command instead of up to 1,200 tiled rectangles; camera
+    # movement only changes the viewport outline and existing markers.
+    relief.chart_known(data,terrain_texture,bounds)
+    for edge in [Rect2(0,0,size.x,bounds.position.y),Rect2(0,bounds.end.y,size.x,size.y-bounds.end.y),
+            Rect2(0,bounds.position.y,bounds.position.x,bounds.size.y),Rect2(bounds.end.x,bounds.position.y,size.x-bounds.end.x,bounds.size.y)]:
+        draw_rect(edge,Color("#0B1821"))
     for site in data["sites"]:
         var pos: Vector2 = bounds.position+(Vector2(site["pos"])+Vector2(0.5,0.5))*tile
         var owner: int = int(site["owner"])
         var tint := Color("#D5BE79")
-        if owner in [0,1]:
+        if owner >= 0 and owner < data["side_colors"].size():
             tint = data["side_colors"][owner]
         var half: float = maxf(1.4,minf(tile.x,tile.y)*0.25)
         draw_rect(Rect2(pos-Vector2.ONE*half,Vector2.ONE*half*2.0),tint)
@@ -352,8 +361,14 @@ func _draw() -> void:
     for unit in data["units"]:
         var pos: Vector2 = bounds.position+(Vector2(unit["pos"])+Vector2(0.5,0.5))*tile
         var faction: int = int(unit["faction"])
-        var color: Color = data["side_colors"][faction] if faction in [0,1] else Color.WHITE
-        draw_circle(pos,maxf(2.0,minf(tile.x,tile.y)*0.24),color)
+        var color: Color = data["side_colors"][faction] if faction >= 0 and faction < data["side_colors"].size() else Color.WHITE
+        var reach: float = maxf(2.0,minf(tile.x,tile.y)*0.24)
+        if unit["own"]:
+            draw_circle(pos,reach,color)
+        else:
+            # The rival differs in shape as well as in colour.
+            reach *= 1.35
+            draw_colored_polygon(PackedVector2Array([pos+Vector2(0,-reach),pos+Vector2(reach,0),pos+Vector2(0,reach),pos+Vector2(-reach,0)]),color)
     AlertPainter.draw_minimap(self,data.get("alerts",[]),bounds,dims,
         bool(board.get("battery_saver")))
     ThreatPainter.draw_minimap(self,board.call("threat_preview"),bounds,dims)

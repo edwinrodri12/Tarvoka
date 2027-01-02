@@ -8,6 +8,8 @@ import unittest
 from pathlib import Path
 
 WORKFLOW = (Path(__file__).resolve().parents[1]/'.github/workflows/tarvoka-3d-pages.yml').read_text()
+# The step after the export left the workflow for a script of its own (e27135dd2).
+IDENTITY = (Path(__file__).resolve().parents[1]/'.github/scripts/tarvoka-studio-identity.sh').read_text()
 START = "          # BattleTerrain3D now calls the shared infantry contact solver."
 END = "          # Keep the M01 live-battle dependency in the same snapshot as the"
 CHECK = """          if grep -Fq 'res://scripts/ui/InfantryGroundContact.gd' scripts/ui/BattleTerrain3D.gd; then
@@ -108,10 +110,11 @@ class GroundContactOverlayTests(unittest.TestCase):
 
     def test_actual_workflow_wiring(self):
         self.assertEqual(WORKFLOW.count(START),1)
-        self.assertEqual(WORKFLOW.count(CHECK),2)
+        self.assertEqual(WORKFLOW.count(CHECK),1)
+        self.assertEqual(IDENTITY.count(textwrap.dedent(CHECK)),1)
         self.assertEqual(WORKFLOW.count('      - "scripts/ui/InfantryGroundContact.gd"\n'),2)
         self.assertLess(WORKFLOW.index(START),WORKFLOW.index('      - name: Export native Godot 3D browser studio'))
-        self.assertGreater(WORKFLOW.rindex(CHECK),WORKFLOW.index('      - name: Export native Godot 3D browser studio'))
+        self.assertGreater(WORKFLOW.index('          script=.github/workflow-source/.github/scripts/tarvoka-studio-identity.sh\n'),WORKFLOW.index('      - name: Export native Godot 3D browser studio'))
 
 
 if __name__=='__main__': unittest.main()

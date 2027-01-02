@@ -19,6 +19,7 @@ func _check(valid: bool,reason: String) -> void:
         push_error("G11 V25 real contextual battle: "+reason)
 
 func _initialize() -> void:
+    preload("res://tests/reduced_models.gd").units()
     call_deferred("_run")
 
 func _find(model: Node3D,name: String) -> Node3D:

@@ -1,11 +1,16 @@
 extends SceneTree
 
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
+
 const Catalog = preload("res://scripts/core/CampaignScenarioCatalog.gd")
 const Store = preload("res://scripts/core/CampaignScenarioStore.gd")
 const Profile = preload("res://tests/helpers/ExternalQaProfile.gd")
 const Routes = preload("res://tests/campaign_operation_routes.gd")
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     call_deferred("_run")
 
 func _settle() -> void:
@@ -88,10 +93,10 @@ func _run() -> void:
     screen.restart_dialog.confirmed.emit()
     await _settle()
     screen = current_scene
-    assert(screen.chapter==31 and screen.mission.is_empty() and screen.begin.text=="REANUDAR MISIÓN")
+    # Coming from the previous chapter, the saved mission goes on by itself.
+    assert(screen.chapter==31 and screen.mission.get("status")=="active")
     assert(first.load()==prior_win and first.load(first.archive_path())==prior_win)
     assert(FileAccess.get_file_as_bytes(next.current_path())==prior_next)
-    screen.begin.pressed.emit()
     assert(not screen.next_chapter.visible and screen.mission.status=="active")
     for turn in range(screen.mission_rules.spec.limit+1):
         if screen.mission.status!="active":
@@ -109,9 +114,9 @@ func _run() -> void:
     screen.next_chapter.pressed.emit()
     await _settle()
     screen = current_scene
-    assert(screen.chapter==50 and screen.mission.is_empty())
-    screen.begin.pressed.emit()
-    assert(screen.mission.status=="won" and not screen.next_chapter.visible)
+    assert(screen.chapter==50 and screen.mission.get("status")=="won" and not screen.next_chapter.visible)
+    # Won some other day, the end of the story is offered and not imposed.
+    assert(screen.finale_button.visible and screen.shell.interlude==null and screen._last_look.is_stopped())
     assert(screen.return_button.visible and screen.restart.visible and screen.radio.visible)
     screen.next_chapter.pressed.emit()
     await _settle()

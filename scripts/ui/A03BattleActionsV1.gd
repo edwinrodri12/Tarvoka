@@ -502,6 +502,10 @@ func advance(delta:float)->void:
             var origin:Vector3=entry["start"]
             actor.position=origin.lerp(entry["end"],smoothstep(0.0,1.0,phase))
         Art.pose(actor,kind,phase,int(entry["stage"]))
+        var shadow:=actor.get_node_or_null("SombraAereaEnCasilla") as Node3D
+        if shadow!=null:
+            # Once the drone has blown up, nothing is left to throw it.
+            shadow.visible=(actor.get_node("Airframe") as Node3D).visible
         actor.set_meta(FLAG,kind)
         entry["elapsed"]=elapsed
         entry["shown"]=entry["shown"] or phase>0.0

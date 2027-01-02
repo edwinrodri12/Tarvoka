@@ -43,7 +43,6 @@ func _draw() -> void:
     draw_line(center-Vector2(radius*1.4,0),center+Vector2(radius*1.4,0),line_color,1.0)
     draw_line(center-Vector2(0,radius*1.4),center+Vector2(0,radius*1.4),line_color,1.0)
     var trim := Color(0.91,0.78,0.48,0.55)
-    draw_line(Vector2(0,8),Vector2(size.x*0.38,8),trim,2.0)
-    draw_line(Vector2(8,0),Vector2(8,size.y*0.26),trim,2.0)
+    draw_line(Vector2(0,2),Vector2(size.x*0.38,2),trim,2.0) # On the edge: further in it crossed the titles.
     var bottom_line := size.y-10
     draw_line(Vector2(size.x*0.55,bottom_line),Vector2(size.x-12,bottom_line),Color(0.35,0.67,0.82,0.32),2)

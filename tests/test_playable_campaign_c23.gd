@@ -1,5 +1,9 @@
 extends SceneTree
 
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
+
 const Access = preload("res://scripts/core/CampaignAccess.gd")
 const City = preload("res://scripts/core/CampaignSurrenderMission.gd")
 const Dam = preload("res://scripts/core/CampaignDamMission.gd")
@@ -8,6 +12,7 @@ const Ledger = preload("res://scripts/core/CampaignNarrativeLedger.gd")
 const Scene = preload("res://scenes/CampaignChapter23.tscn")
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     call_deferred("_run")
 
 static func _earn_c22() -> void:

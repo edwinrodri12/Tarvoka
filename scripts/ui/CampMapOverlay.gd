@@ -62,12 +62,12 @@ static func draw_classic(canvas:CanvasItem,markers:Array,state:Dictionary,origin
         return
     for marker in markers:
         var center:Vector2=origin+(Vector2(marker["pos"])+Vector2(0.80,0.80))*tile
-        _badge(canvas,marker,center,tile*0.16,Identity.color_for(state,int(marker["owner"])))
+        _badge(canvas,marker,center,tile*0.16,Identity.color_for(state,Identity.banner_seat(state,int(marker["owner"]))))
 
 static func draw_iso_marker(canvas:CanvasItem,marker:Dictionary,state:Dictionary,center:Vector2,hw:float) -> void:
     # In the right corner of the diamond, outside the ground unit center.
     _badge(canvas,marker,center+Vector2(hw*0.62,0),hw*0.22,
-        Identity.color_for(state,int(marker["owner"])))
+        Identity.color_for(state,Identity.banner_seat(state,int(marker["owner"]))))
 
 static func draw_radar(canvas:CanvasItem,markers:Array,state:Dictionary,bounds:Rect2,dims:Vector2i) -> void:
     if dims.x<=0 or dims.y<=0 or bounds.size.x<=0.0:
@@ -79,4 +79,4 @@ static func draw_radar(canvas:CanvasItem,markers:Array,state:Dictionary,bounds:R
         var vertices:PackedVector2Array=_diamond(center,radius)
         vertices.append(vertices[0])
         # Hollow marker leaves an occupying unit's existing dot readable.
-        canvas.draw_polyline(vertices,Identity.color_for(state,int(marker["owner"])),1.0,true)
+        canvas.draw_polyline(vertices,Identity.color_for(state,Identity.banner_seat(state,int(marker["owner"]))),1.0,true)

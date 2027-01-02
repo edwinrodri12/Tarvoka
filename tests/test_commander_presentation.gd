@@ -76,12 +76,12 @@ func _run() -> void:
         assert(strip.names[1].text == "Orden Ónix")
         assert(strip.portraits[0].texture != null)
         assert(strip.portraits[1].texture != null)
-        assert(strip.portraits[0].texture is AtlasTexture)
-        assert((strip.portraits[0].texture as AtlasTexture).region == Rect2(0,160,160,113))
-        assert((strip.portraits[1].texture as AtlasTexture).region == Rect2(480,160,160,113))
+        assert(strip.portraits[0].texture.resource_path.contains("sindicato_violeta"))
+        assert(strip.portraits[0].texture == Style.commander_texture(4))
+        assert(strip.portraits[1].texture == Style.commander_texture(7))
         assert(strip.bars[0].color == Style.faction_color(4))
     assert(board.state.get(Identity.STATE_FIELD,{}) == picks)
-    screen.command_menu.open_for(board,"Ejercito")
+    screen.command_menu.open_for(board,"Ejército")
     assert(screen.command_menu.info_label.text.contains("Sindicato Violeta"))
     var test_group := VBoxContainer.new()
     screen.command_menu._unit_action(test_group,"line","Prueba",func(): pass,true,0)
@@ -99,23 +99,23 @@ func _run() -> void:
     assert(desktop.turns[1].text == "EN TURNO")
     board.ai_enabled = true
     screen._process(0.0)
-    assert(mobile.turns[1].text == "TURNO IA")
+    assert(mobile.turns[1].text == "TURNO RIVAL")
     board.state["winner"] = 0
     screen._process(0.0)
     assert(mobile.turns[0].text == "VICTORIA")
     assert(mobile.turns[1].text == "DERROTA")
     assert(screen.results_panel.visible)
-    assert(screen.results_panel.title_label.text.contains("SINDICATO VIOLETA"))
+    assert(screen.results_panel.title_label.text == "VICTORIA")
     assert(screen.results_panel.commander_matchup.names[1].text == "Orden Ónix")
     assert(screen.results_panel.commander_matchup.portraits[0].texture != null)
-    assert(screen.results_panel._side_labels == ["BANDO 1","BANDO 2"])
+    assert(screen.results_panel._side_labels == ["Sindicato Violeta","Orden Ónix"])
 
     # Legacy saved games must keep their old AZUL / ROJO labels and still
     # display the default, real commander imagery.
     var legacy_result: Dictionary = board.state.duplicate(true)
     legacy_result.erase(Identity.STATE_FIELD)
     screen.results_panel.open_for(legacy_result,0)
-    assert(screen.results_panel.title_label.text.contains("AZUL"))
+    assert(screen.results_panel.title_label.text == "VICTORIA")
     assert(screen.results_panel._side_labels == ["AZUL","ROJO"])
     assert(screen.results_panel.commander_matchup.portraits[1].texture != null)
     board.state["winner"] = -1
@@ -144,7 +144,7 @@ func _run() -> void:
         var row: HBoxContainer = gallery.cards.get_child(i)
         var portrait: TextureRect = row.get_node_or_null("Portrait%d" % i)
         assert(portrait != null and portrait.texture != null)
-        assert(portrait.texture.get_width() == 160)
+        assert(portrait.texture == Style.commander_texture(i))
 
     # Reproducible layout checks, including phones wider than 880 logical
     # pixels where pure-width breakpoints would incorrectly use desktop mode.

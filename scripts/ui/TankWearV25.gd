@@ -106,7 +106,7 @@ static func _finish(part: MeshInstance3D,seed: int) -> bool:
     # switching to a baked full-color albedo. This is not a cumulative blend.
     var pigment: Color = previous.albedo_color
     var maps: Dictionary = _textures(pigment,seed)
-    var coating: StandardMaterial3D = previous.duplicate(true) as StandardMaterial3D
+    var coating: StandardMaterial3D = previous.duplicate() as StandardMaterial3D
     coating.albedo_color = Color.WHITE
     coating.albedo_texture = maps["albedo"]
     coating.roughness = 1.0

@@ -13,7 +13,7 @@ const MAX_BYTES := 65536
 const MAX_UNITS := 128
 
 static func blank(size: Vector2i) -> Dictionary:
-    if not Rules.supported_size(size):
+    if size not in Rules.CLASSIC_SIZES: # The shared format knows these three.
         return {}
     var terrain: Array = []
     for y in range(size.y):

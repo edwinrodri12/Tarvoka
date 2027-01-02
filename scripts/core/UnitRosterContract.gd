@@ -10,6 +10,7 @@ const Roles=preload("res://scripts/core/UnitRoles.gd")
 const Arsenal=preload("res://scripts/core/ModernArsenal.gd")
 const Logistics=preload("res://scripts/core/Logistics.gd")
 const Rules=preload("res://scripts/core/Rules.gd")
+const Transport=preload("res://scripts/core/TroopTransport.gd")
 const MAX_UNITS:=256
 const MAX_STAT:=10000
 const MAX_VISION:=8
@@ -47,7 +48,23 @@ static func valid_fields(unit:Dictionary)->bool:
     for stat in ["move_points","attack","defense","cover"]:
         if not unit.get(stat) is int or unit[stat]<0 or unit[stat]>MAX_STAT:
             return false
+    if unit.has(Transport.CARGO) and not _valid_cargo(unit):
+        return false
     return not unit.has("vision") or (unit["vision"] is int and unit["vision"]>=1 and unit["vision"]<=MAX_VISION)
+
+# Passengers are complete units without a place, a side or a turn.
+static func _valid_cargo(carrier:Dictionary)->bool:
+    var cargo:Variant=carrier[Transport.CARGO]
+    var role:String=str(carrier.get("role",""))
+    if not cargo is Array or cargo.is_empty() or cargo.size()>Transport.capacity(role):
+        return false
+    for index in range(cargo.size()):
+        if not cargo[index] is Dictionary or Transport.LEFT_BEHIND.any(func(key): return cargo[index].has(key)):
+            return false
+        var unit:Dictionary=Transport.landed(carrier,index,carrier["pos"])
+        if not valid_fields(unit) or unit["hp"]<=0 or not Transport.fits(role,unit):
+            return false
+    return true
 
 # Authoritative board only. Callers validate terrain first; never apply
 # real passability to a fog-masked planning projection.
@@ -73,6 +90,10 @@ static func _scan_board(units:Array,terrain:Array,unit_id:String)->Dictionary:
         if not unit is Dictionary or not valid_fields(unit) or ids.has(unit["id"]):
             return {}
         ids[unit["id"]]=true
+        for passenger in Transport.aboard(unit):
+            if ids.has(passenger["id"]):
+                return {}
+            ids[passenger["id"]]=true
         var pos:Vector2i=unit["pos"]
         if pos.x<0 or pos.y<0 or pos.x>=dimensions.x or pos.y>=dimensions.y or not terrain[pos.y] is Array or pos.x>=terrain[pos.y].size():
             return {}

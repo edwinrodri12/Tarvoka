@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
@@ -8,6 +9,7 @@ const Logistics = preload("res://scripts/core/Logistics.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
 
 const CHAPTER := "C25"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const LIMIT := 8
 const NORTH := Vector2i(1,1)
 const SOUTH := Vector2i(1,6)
@@ -38,7 +40,10 @@ static func terrain() -> Array:
         ["mountain","forest","plain","forest","plain","forest","plain","forest","plain","mountain"]
     ]
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var units: Array = Logistics.equip_army([
         Roles.make_unit(HELO,0,Vector2i(2,4),"attack_heli"),
         Roles.make_unit(AA,0,Vector2i(3,2),"mobile_aa"),
@@ -95,7 +100,7 @@ static func _flight(state: Dictionary, id: String) -> bool:
     var field: Dictionary = state["field"]
     if Field.unit(field,id)["hp"] <= 0 or (id == "N2" and state["turn"] < 3):
         return true
-    var path: Array = DRONES[id]
+    var path: Array = Maps.at(state,DRONES)[id]
     var step: int = state["air_steps"][id]+1
     var result: Dictionary = Move.move(field["units"],id,path[step],1,field["terrain"])
     if result["valid"]:
@@ -121,7 +126,7 @@ static func _round(state: Dictionary) -> void:
     elif [BATTERY,"N1","N2"].all(func(id): return Field.unit(field,id)["hp"] <= 0):
         state["status"] = "won"
         state["events_seen"].append("win")
-    elif state["turn"] == LIMIT:
+    elif state["turn"] == Level.limit(state,LIMIT,CHAPTER):
         state["status"] = "lost"
         state["failure"] = "deadline"
     else:
@@ -158,8 +163,8 @@ static func act(state: Dictionary, order: String) -> Dictionary:
 
 static func progress_text(state: Dictionary) -> String:
     var field: Dictionary = state["field"]
-    return "Ronda %d/%d · A05 %d munición · G13 %d munición\nG16 %d munición de reserva" % [
-        state["turn"],LIMIT,Field.unit(field,HELO)["ammo"],Field.unit(field,AA)["ammo"],Field.unit(field,TRUCK)["supply_ammo"]]
+    return "Ronda %d/%d · Helicóptero: %d disparos · Antiaéreo: %d disparos\nReserva del camión: %d" % [
+        state["turn"],Level.limit(state,LIMIT,CHAPTER),Field.unit(field,HELO)["ammo"],Field.unit(field,AA)["ammo"],Field.unit(field,TRUCK)["supply_ammo"]]
 
 static func completed(state: Dictionary) -> bool:
     return state.get("status") == "won" and not encode(state).is_empty()

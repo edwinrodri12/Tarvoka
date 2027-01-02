@@ -1,5 +1,9 @@
 extends SceneTree
 
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
+
 const Screen = preload("res://scripts/ui/CampaignChapter02.gd")
 const Mission = preload("res://scripts/core/CampaignReconMission.gd")
 const Store = preload("res://scripts/core/CampaignReconStore.gd")
@@ -17,6 +21,7 @@ const COMPLETION := "user://tarvoka_campaign_c02_test_archive.json"
 const SK := "user://tarvoka_battle_test_recon.json"
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     call_deferred("_test")
 
 func _cleanup() -> void:

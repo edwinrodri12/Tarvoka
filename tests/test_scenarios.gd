@@ -36,7 +36,7 @@ func _run() -> void:
     var board = main.get("board")
     var picker: OptionButton = main.get("scenario_picker")
     var dialog: ConfirmationDialog = main.get("new_game_dialog")
-    var expected_scenarios := [0,1,2,3,Scenarios.RANDOM_SCENARIO_ID,Scenarios.GEOGRAPHIC_SCENARIO_ID]
+    var expected_scenarios := [0,1,2,3,Scenarios.RANDOM_SCENARIO_ID,Scenarios.GEOGRAPHIC_SCENARIO_ID,Scenarios.WORLD_SCENARIO_ID]
     assert(picker.item_count == expected_scenarios.size())
     for index in range(expected_scenarios.size()):
         assert(picker.get_item_id(index) == expected_scenarios[index])

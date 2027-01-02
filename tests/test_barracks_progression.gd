@@ -15,7 +15,7 @@ func _run() -> void:
     for side in [0,1]:
         for fog in [false,true]:
             _verify(side,fog)
-    print("PASS barracks progression: 4 mirrored cases; armor purchase, barracks queue, engineer unlock and camp, assault III, save and legacy")
+    print("PASS barracks progression: 4 mirrored cases; workshop purchase, barracks queue, engineer unlock and camp, sniper III, save and legacy")
     quit(0)
 
 func _verify(side: int, fog: bool) -> void:
@@ -25,20 +25,21 @@ func _verify(side: int, fog: bool) -> void:
     var formation: Array = Roles.modern_armies(true)
     var standard: Dictionary = Session.start(formation,terrain,side,fog,false,true,true,true)
     var new_rules: Dictionary = Session.start(formation,terrain,side,fog,false,true,true,true,"clear",false,true)
-    assert(Economy.can_purchase(standard,armor,"piercer"))
-    assert(not Economy.can_purchase(standard,factory,"piercer"))
+    # Retired infantry is not sold anywhere since 24-dic.
+    assert(not Economy.can_purchase(standard,armor,"piercer") and not Economy.can_purchase(standard,factory,"piercer"))
+    assert(Economy.can_purchase(standard,armor,"apc") and not Economy.can_purchase(standard,factory,"apc"))
     assert(Economy.can_purchase(standard,factory,"engineer"))
-    assert(Economy.can_purchase(new_rules,armor,"piercer"))
-    assert(not Economy.can_purchase_any(new_rules,factory,["piercer","engineer","assault"]))
+    assert(Economy.can_purchase(new_rules,armor,"logistics"))
+    assert(not Economy.can_purchase_any(new_rules,factory,["piercer","engineer","assault","infantry_sniper","logistics"]))
     assert(not Economy.can_purchase(new_rules,factory,"engineer"))
     assert(not Session.purchase(new_rules,factory,"engineer")["valid"])
 
     var low: Dictionary = new_rules.duplicate(true)
     low["economy"]["credits"] = [400,400]
-    var bought: Dictionary = Session.purchase(low,armor,"piercer")
+    var bought: Dictionary = Session.purchase(low,armor,"logistics")
     assert(bought["valid"] and bought["cost"] == 300)
     var unit: Dictionary = bought["state"]["units"].back()
-    assert(unit["role"] == "piercer" and unit["hp"] == 8 and unit["attack"] == 4)
+    assert(unit["role"] == "logistics" and unit["hp"] == 8 and unit["attack"] == 0)
     assert(bought["state"]["economy"]["credits"][side] == 100)
     assert(bought["state"]["economy"]["credits"][1-side] == 400)
     assert(not Session.upgrade_facility(bought["state"],armor)["valid"])
@@ -46,7 +47,7 @@ func _verify(side: int, fog: bool) -> void:
     var upgrade: Dictionary = Session.upgrade_facility(low,factory)
     assert(upgrade["valid"] and upgrade["tier"] == "II" and upgrade["cost"] == 250)
     assert(upgrade["state"]["economy"]["credits"][side] == 150)
-    assert(not Session.purchase(upgrade["state"],factory,"scout")["valid"])
+    assert(not Session.purchase(upgrade["state"],factory,"line")["valid"])
     assert(not Session.purchase(upgrade["state"],factory,"engineer")["valid"])
     var phase: Dictionary = Session.end_turn(upgrade["state"])
     assert(phase["valid"])
@@ -54,10 +55,10 @@ func _verify(side: int, fog: bool) -> void:
     assert(phase["valid"])
     var available: Dictionary = phase["state"]
     assert(available["economy"]["credits"][side] == 400)
-    assert(not Economy.can_purchase(available,factory,"assault"))
+    assert(not Economy.can_purchase(available,factory,"infantry_sniper"))
     var elite: Dictionary = Session.upgrade_facility(available,factory)
     assert(elite.valid and elite.tier=="III" and elite.cost==400)
-    assert(not Session.purchase(elite.state,factory,"assault").valid)
+    assert(not Session.purchase(elite.state,factory,"infantry_sniper").valid)
     var recruited:Dictionary=Session.end_turn(Session.end_turn(elite.state).state).state
     assert(Economy.site_at(recruited.economy,factory)[Progress.TIER]=="III")
     assert(not Session.upgrade_facility(recruited,factory).valid)
@@ -70,7 +71,7 @@ func _verify(side: int, fog: bool) -> void:
     assert(end["valid"] and Economy.can_purchase(end["state"],factory,"engineer"))
     var tier3:Dictionary=Session.upgrade_facility(end.state,factory)
     var next:Dictionary=Session.end_turn(Session.end_turn(tier3.state).state).state
-    assert(Session.purchase(next,factory,"assault").valid)
+    assert(Session.purchase(next,factory,"infantry_sniper").valid and not Session.purchase(next,factory,"assault").valid)
     var engineer: Dictionary = Session.purchase(end["state"],factory,"engineer")
     assert(engineer["valid"] and Camps.kind_for(engineer["state"]["units"].back()["role"]) == "defensivo")
     var encamped: Dictionary = engineer["state"]

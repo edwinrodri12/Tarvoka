@@ -31,11 +31,11 @@ func _run() -> void:
     assert(settings.visible and not main.home_menu.visible)
     assert(not menu.visible) # In-battle command menu stays isolated.
     assert(settings.category_buttons.size() == 5)
-    assert(settings.setting_buttons.size() == 4)
+    assert(settings.setting_buttons.size() == 6)
     assert(settings.category_buttons[4].text == "SONIDO")
     _check_sound_settings(settings,main.board,state_before)
     assert(not settings.content_rail.vertical)
-    var view: Button = settings.setting_buttons["isometric"]
+    var view: Button = settings.setting_buttons["ranges"]
     var saver: Button = settings.setting_buttons["battery_saver"]
     var map: Button = settings.setting_buttons["minimap_enabled"]
     assert(view.custom_minimum_size.y >= 44)
@@ -44,12 +44,12 @@ func _run() -> void:
     assert(settings.setting_buttons["ai_detailed"].custom_minimum_size.y >= 44)
 
     # The original saved display handlers still own each real preference.
-    var iso_at_start: bool = main.board.iso_enabled
+    var ranges_at_start: bool = main.BattleViewMode.ranges()
     var battery_at_start: bool = main.board.battery_saver
     var mini_at_start: bool = main._minimap_preference
     view.pressed.emit()
-    assert(main.board.iso_enabled != iso_at_start)
-    assert(view.text.contains("ISOMÉTRICA" if main.board.iso_enabled else "CLÁSICA"))
+    assert(main.BattleViewMode.ranges() != ranges_at_start)
+    assert(view.text.contains("VISIBLES" if main.BattleViewMode.ranges() else "OCULTOS"))
     saver.pressed.emit()
     assert(main.board.battery_saver != battery_at_start)
     map.pressed.emit()
@@ -59,7 +59,7 @@ func _run() -> void:
     view.pressed.emit()
     saver.pressed.emit()
     map.pressed.emit()
-    assert(main.board.iso_enabled == iso_at_start)
+    assert(main.BattleViewMode.ranges() == ranges_at_start)
     assert(main.board.battery_saver == battery_at_start)
     assert(main._minimap_preference == mini_at_start)
     settings.close_requested.emit()
@@ -77,8 +77,7 @@ func _run() -> void:
     assert(portraits.portraits[0].texture != null)
     assert(portraits.portraits[1].texture != null)
     assert(menu.command_buttons.size() == 7)
-    assert(menu.command_buttons["surrender"].disabled)
-    assert(menu.command_buttons["surrender"].pressed.get_connections().is_empty())
+    assert(not menu.command_buttons["surrender"].disabled and main.board.can_surrender())
     assert(menu.command_buttons["resume"].custom_minimum_size.y >= 44)
     assert(menu.command_map != null and menu.command_map.board == main.board)
     assert(menu.command_map.mouse_filter == Control.MOUSE_FILTER_IGNORE)
@@ -287,7 +286,7 @@ func _check_sound_settings(settings: Control, board: Control, baseline: Dictiona
     elif FileAccess.file_exists(path):
         assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(path))==OK)
     settings.category_buttons[0].pressed.emit()
-    assert(not settings.sound_panel.visible and settings.setting_buttons["isometric"].visible)
+    assert(not settings.sound_panel.visible and settings.setting_buttons["ranges"].visible)
     assert(board.state==baseline)
 
 # Exercise actual native buttons and stale callbacks without leaving a
@@ -346,7 +345,7 @@ func _check_exit_dialog_identity(main:Control,menu:Control)->void:
 
 func _assert_field_parity(state: Dictionary, side: int, facts: Dictionary) -> void:
     var text: String = Report.field_summary(state,side)
-    assert(text.begins_with(("%s: unidades %d | mover %d | atacar %d | HP %d" %
+    assert(text.begins_with(("%s: unidades %d | mover %d | atacar %d | PV %d" %
         ["AZUL" if side == 0 else "ROJO",facts["allies"],facts["move_ready"],facts["attack_ready"],facts["hp"]])))
     if facts["fog"]:
         assert(text.contains("Contactos enemigos visibles: %d" % facts["contacts"]))

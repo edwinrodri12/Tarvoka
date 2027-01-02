@@ -76,7 +76,7 @@ func _run() -> void:
     scene._show_home_menu()
     var home: Control = scene.home_menu
     assert(home.visible)
-    assert(home.primary_buttons["Multijugador"].disabled)
+    assert(not home.primary_buttons["Multijugador"].disabled)
     assert(board.state == snapshot)
     home.primary_buttons["Continuar"].pressed.emit()
     assert(not home.visible and board.state == snapshot)
@@ -84,7 +84,7 @@ func _run() -> void:
     home.primary_buttons["Ajustes"].pressed.emit()
     assert(not home.visible and scene.home_settings_menu.visible)
     assert(not scene.command_menu.visible)
-    assert(scene.home_settings_menu.setting_buttons.size() == 4)
+    assert(scene.home_settings_menu.setting_buttons.size() == 6 and scene.home_settings_menu.setting_buttons.has_all(["full_screen","minimap_enabled","ranges","battery_saver","fps","ai_detailed"]))
     assert(scene.home_settings_menu.setting_buttons.has("ai_detailed"))
     scene.home_settings_menu.close_requested.emit()
     assert(home.visible and not scene.home_settings_menu.visible)
@@ -216,7 +216,7 @@ func _check_production_confirmation(scene:Control,menu:Control)->void:
             menu.hide()
             assert(menu._production_quote.is_empty())
         elif mode=="reopen":
-            menu.open_for(board,"Produccion")
+            menu.open_for(board,"Producción")
             assert(menu._production_quote.is_empty())
         var ref:Dictionary=board.state
         var baseline:Dictionary=ref.duplicate(true)

@@ -5,7 +5,7 @@ static func definition() -> Dictionary:
         "title":"La última orden","faction":0,"counterpart":"ORDEN DE SUSPENSIÓN · FRENTE INTERIOR",
         "briefing":"Una unidad de Norte sigue avanzando con una orden anterior al alto el fuego. Una estación automática bloquea las comunicaciones.",
         "objective":"Lleva R a la radio y luego al mando. Cancela la orden antes de que la columna X alcance el cruce. Evita todo daño a X.",
-        "optional":"El G11 solo puede intervenir contra la estación S fuera del corredor civil. También puedes aislarla con E desde el panel usando APOYO.",
+        "optional":"El lanzador solo puede intervenir contra la estación S fuera del corredor civil. También puedes aislarla con E desde el panel usando APOYO.",
         "closing":closing,
         "limit":7,"map":["..f...^..f","..===...f.","..=....=..",".=========","f...==....","==========","f..=====..",".^^....ff."],
         "units":{"R":["scout",1,3],

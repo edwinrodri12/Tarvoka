@@ -34,7 +34,7 @@ static func _shade(node: Node, color: Color, metallic: float = 0.18,
     if node is MeshInstance3D:
         var mesh := node as MeshInstance3D
         var previous := mesh.material_override as StandardMaterial3D
-        var next: StandardMaterial3D = previous.duplicate(true) as StandardMaterial3D if previous != null else StandardMaterial3D.new()
+        var next: StandardMaterial3D = previous.duplicate() as StandardMaterial3D if previous != null else StandardMaterial3D.new()
         next.albedo_color = color
         next.metallic = metallic
         next.roughness = roughness

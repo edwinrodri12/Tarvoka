@@ -131,7 +131,7 @@ static func _android_cheek(original:Mesh)->ArrayMesh:
     return st.commit() as ArrayMesh
 
 static func _coat(old:StandardMaterial3D,kind:String)->StandardMaterial3D:
-    var coat:=old.duplicate(true) as StandardMaterial3D
+    var coat:=old.duplicate() as StandardMaterial3D
     coat.vertex_color_use_as_albedo=true
     if kind=="top":
         coat.albedo_color=Color("#839398")

@@ -1,5 +1,9 @@
 extends SceneTree
 
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
+
 const M = preload("res://scripts/core/CampaignReconMission.gd")
 const V = preload("res://scripts/core/Visibility.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
@@ -23,6 +27,7 @@ func _turn(state: Dictionary) -> Dictionary:
     return result["state"]
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     var initial: Dictionary = M.start()
     assert(M.valid(initial) and initial["turn"] == 1 and initial["status"] == "active")
     assert(initial["confirmed"].is_empty() and M.available_unlocks(initial).is_empty())

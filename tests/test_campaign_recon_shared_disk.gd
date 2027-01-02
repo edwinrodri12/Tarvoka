@@ -1,5 +1,9 @@
 extends SceneTree
 
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
+
 const M = preload("res://scripts/core/CampaignReconMission.gd")
 const Store = preload("res://scripts/core/CampaignReconStore.gd")
 const Rescue = preload("res://scripts/core/CampaignRescueMission.gd")
@@ -19,6 +23,7 @@ func _write(path: String,raw: String) -> void:
     file.close()
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     _cleanup()
     var initial: Dictionary = M.start()
     var first: Dictionary = M.move(initial,"C02_S1",Vector2i(4,3))["state"]

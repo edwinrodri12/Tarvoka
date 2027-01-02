@@ -11,6 +11,8 @@ const Face = preload("res://scripts/ui/G11RocketFaceReadabilityV25.gd")
 const TrailsV30 = preload("res://scripts/ui/G11RocketTrailsV30.gd")
 const FlightV31 = preload("res://scripts/ui/G11RocketFlightV31.gd")
 const GearV32 = preload("res://scripts/ui/G11RunningGearV32.gd")
+const Rig = preload("res://scripts/ui/G11VisualRig3D.gd")
+const Salvo = preload("res://scripts/ui/G11SequentialSalvoV8.gd")
 const FLAG := "tarvoka_g11_v29_live_battle_action"
 const MOVE_TIME: float=0.92
 const ATTACK_TIME: float=1.65
@@ -86,13 +88,20 @@ func play(unit_id: String,kind: String,from_position: Vector3,
         false,false) as Node3D
     # No new/hidden unit can be materialized: only the real visible
     # tactical model already built from the viewer's fog-filtered state.
-    if candidate==null or not Mobile.has_model(candidate) or (
-            not bool(candidate.get_meta(Face.FLAG,false))):
+    if candidate==null:
+        return false
+    # The finished launcher fires with its own twelve rockets, flashes and
+    # smoke (G11SequentialSalvoV8); the reduced one with the batches below.
+    var finished: bool=Rig.has_rig(candidate)
+    if not finished and (not Mobile.has_model(candidate) or (
+            not bool(candidate.get_meta(Face.FLAG,false)))):
         return false
     if kind=="move" and from_position.distance_to(candidate.position)<0.005:
         return false
     stop()
     _model=candidate
+    # BattleTerrain3D.TOUCHED: this model is rebuilt with the next scene.
+    _model.set_meta("tarvoka_model_touched",true)
     _start=from_position
     _end=candidate.position
     _heading=heading
@@ -103,7 +112,7 @@ func play(unit_id: String,kind: String,from_position: Vector3,
         # This is a transient visual hint, never a game-state write.
         candidate.set_meta(GearV32.SLOPE,_end.y-_start.y)
         candidate.position=_start
-    else:
+    elif not finished:
         var pod:=candidate.find_child(Mobile.POD,true,false) as Node3D
         var tubes:=candidate.find_child(
             "G11Mobile_Lote12Tubos",true,false) as MultiMeshInstance3D
@@ -169,13 +178,18 @@ func advance(delta: float) -> void:
         var eased: float=t*t*(3.0-2.0*t)
         _model.position=_start.lerp(_end,eased)
         Models.pose_model("mlrs",_model,"move",t,_heading)
+        if Rig.has_rig(_model):
+            _model.position=_start.lerp(_end,eased)
     elif _kind=="attack":
         # This rotates/elevates the existing launch rack only. It never
         # calls BattleSession.attack or changes the tactical target.
-        Models.pose_model("mlrs",_model,"attack",minf(t*1.5,1.0),_heading)
+        var finished: bool=Rig.has_rig(_model)
+        Models.pose_model("mlrs",_model,"attack",t if finished else minf(t*1.5,1.0),_heading)
         _update_salvo(_elapsed)
         if is_instance_valid(_sfx):
-            while _sfx_shots<SHOT_COUNT and _elapsed>=FIRST_SHOT+float(_sfx_shots)*SHOT_STEP:
+            var first: float=Salvo.FIRST_SHOT*ATTACK_TIME if finished else FIRST_SHOT
+            var gap: float=Salvo.SHOT_INTERVAL*ATTACK_TIME if finished else SHOT_STEP
+            while _sfx_shots<SHOT_COUNT and _elapsed>=first+float(_sfx_shots)*gap:
                 _sfx.play_cue("rocket_pulse",-21.0)
                 _sfx_shots+=1
     if t>=1.0:
@@ -234,7 +248,8 @@ func stop() -> void:
     if active():
         _model.position=_end
         Models.restore_model_pose("mlrs",_model)
-        if _kind=="attack":
+        _model.position=_end
+        if _kind=="attack" and not Rig.has_rig(_model):
             var rack:=_model.find_child(Mobile.POD,true,false) as Node3D
             if rack!=null:
                 rack.position=_pod_rest_position

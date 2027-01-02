@@ -30,7 +30,7 @@ func _run() -> void:
     main._show_home_menu()
     assert(main.home_menu.visible)
     # Stage the pilot explicitly. Only the offline editor ships on Android.
-    assert(main.home_menu.primary_buttons["Online"].disabled)
+    assert(not main.home_menu.primary_buttons["Online"].disabled)
     main.home_menu.primary_buttons["Escaramuza"].pressed.emit()
     var host = load("res://scenes/WorkshopNavigation.tscn").instantiate()
     main.skirmish_setup.mount_map_tool(host)
@@ -91,11 +91,13 @@ func _run() -> void:
     assert(not main._pending_local_map.is_empty())
     assert(Codec.encode(main.board.state)==prior)
     assert(FileAccess.get_file_as_string(main.board.autosave_path)==previous_auto)
+    main.new_game_dialog.hide()
     main.new_game_dialog.canceled.emit()
     assert(main._pending_local_map.is_empty())
     main._confirm_local_map()
     assert(Codec.encode(main.board.state)==prior)
     screen._play.pressed.emit()
+    main.new_game_dialog.hide()
     main._confirm_local_map()
     await process_frame
     assert(not is_instance_valid(host) and main.main_layout.visible)
@@ -121,11 +123,12 @@ func _run() -> void:
     await process_frame
     editor=main.skirmish_setup.map_editor
     assert(is_instance_valid(editor))
-    editor._play_local()
+    editor.start_random(Vector2i(16,12),"temperate")
+    editor._play()
     assert(not main._pending_local_map.is_empty())
     main._confirm_local_map()
     await process_frame
-    assert(main.board.map_dimensions()==Vector2i(10,8) and main.main_layout.visible)
+    assert(main.board.map_dimensions()==Vector2i(16,12) and main.main_layout.visible)
     assert(FileAccess.get_file_as_string(Saves.DEFAULT_PATH)==manual)
     assert(Saves.load(main.board.autosave_path)==main.board.state)
     main.queue_free()

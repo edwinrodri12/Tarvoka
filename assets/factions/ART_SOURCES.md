@@ -42,3 +42,11 @@ Usar `VisualStyle.emblem_texture(index)` y `VisualStyle.commander_texture(index)
 La versión atlas está optimizada para los retratos de selección del juego Android, no para impresión ni portadas de tienda. Los originales se conservan en la Biblioteca de proyecto «Advanced wars»; no confundir esta versión optimizada con los archivos maestros.
 
 No se modifican bonificaciones de facción, reglas de combate, balance, guardados ni nombres aprobados.
+
+## Retratos ampliados (24-12-2026)
+
+`assets/commanders/<key>.png` (640 × 452) y `<key>_icon.png` (256 × 181) son **los mismos ocho retratos aprobados**, sacados de estos dos atlas con `tools/art/commander_portraits.gd`. No se ha redibujado ni generado nada: el recorte entra dentro del marco de cada retrato (el atlas dejaba ver una franja del vecino), se limpia el ruido de compresión y se amplían con los bordes afinados. `test_official_faction_art` compara cada uno con el recorte oficial. Si se recuperan las láminas maestras, basta con sustituir esos archivos.
+
+## Mapas de la historia
+
+`assets/ui/story/act1..5.webp` salen enteros de `tools/art/story_maps.gd` (ruido y cifras propias): no usan imágenes de terceros.

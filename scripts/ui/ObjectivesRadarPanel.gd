@@ -14,6 +14,8 @@ const TacticalAlerts = preload("res://scripts/ui/TacticalAlertsData.gd")
 const GameUiTheme = preload("res://scripts/ui/GameUiTheme.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
+const ViewMode = preload("res://scripts/ui/BattleViewMode.gd")
+const Difficulty = preload("res://scripts/core/Difficulty.gd")
 
 var tabs: TabContainer
 var overview_body: VBoxContainer
@@ -23,6 +25,7 @@ var header_label: Label
 var summary_label: Label
 var _data: Dictionary = {}
 var _priorities: Dictionary = {}
+var _level := "" # How well the computer plays, in words.
 var radar_compact := false
 var close_button: Button
 var faction_mark: TextureRect
@@ -81,7 +84,7 @@ func _ready() -> void:
     metrics_row.name = "ResumenRadarTresIndicadores"
     metrics_row.add_theme_constant_override("separation",5)
     column.add_child(metrics_row)
-    for spec in [["cities","CIUDADES"],["bases","BASES"],["alerts","ALERTAS"]]:
+    for spec in [["cities","CIUDADES"],["bases","BASES"],["alerts","POR HACER"]]:
         var panel := PanelContainer.new()
         panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         panel.add_theme_stylebox_override("panel",
@@ -91,11 +94,11 @@ func _ready() -> void:
         metric.text = "%s  —" % spec[1]
         metric.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
         metric.clip_text = true
-        metric.add_theme_font_size_override("font_size",12)
+        metric.add_theme_font_size_override("font_size",13)
         metric.add_theme_color_override("font_color",GameUiTheme.GOLD)
         panel.add_child(metric)
         metric_labels[spec[0]] = metric
-    summary_label = _label("",12,Color("#BED5E4"))
+    summary_label = _label("",13,Color("#BED5E4"))
     column.add_child(summary_label)
     tabs = TabContainer.new()
     tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -104,7 +107,7 @@ func _ready() -> void:
     column.add_child(tabs)
     overview_body = _page("MISIÓN")
     sites_body = _page("TERRITORIO")
-    alerts_body = _page("ALERTAS")
+    alerts_body = _page("POR HACER")
     get_viewport().size_changed.connect(_layout_drawer)
     _layout_drawer()
     hide()
@@ -135,7 +138,9 @@ func _layout_drawer() -> void:
 func reflow_for_size(extent: Vector2) -> void:
     var portrait: bool = extent.y > extent.x*1.08
     radar_compact = not portrait and extent.y <= 560.0
-    set_anchor(SIDE_LEFT,0.01 if portrait else (0.32 if radar_compact else 0.38))
+    var tiny: bool = ViewMode.small_letters(radar_compact)
+    # The 3D ground rests while this is open: nothing to leave in sight.
+    set_anchor(SIDE_LEFT,0.01 if portrait or ViewMode.always_3d() else (0.32 if radar_compact else 0.38))
     set_anchor(SIDE_RIGHT,0.99)
     set_anchor(SIDE_TOP,0.25 if portrait else (0.02 if radar_compact else 0.055))
     set_anchor(SIDE_BOTTOM,0.98 if portrait else (0.98 if radar_compact else 0.955))
@@ -144,19 +149,19 @@ func reflow_for_size(extent: Vector2) -> void:
     offset_top = 0
     offset_bottom = 0
     header_label.text = "OBJETIVOS / TARVOKA" if radar_compact else "TARVOKA  /  OBJETIVOS"
-    header_label.add_theme_font_size_override("font_size",17 if radar_compact else 21)
+    header_label.add_theme_font_size_override("font_size",17 if tiny else 21)
     close_button.text = "‹ VOLVER" if radar_compact else "‹ VOLVER AL MAPA"
     faction_mark.custom_minimum_size = (
         Vector2(28,28) if radar_compact else Vector2(37,37))
     close_button.custom_minimum_size = Vector2(88,44) if radar_compact else Vector2(148,46)
     summary_label.visible = not radar_compact
     for key in metric_labels:
-        metric_labels[key].add_theme_font_size_override("font_size",10 if radar_compact else 12)
-    tabs.add_theme_font_size_override("font_size",12 if radar_compact else 16)
+        metric_labels[key].add_theme_font_size_override("font_size",10 if tiny else 13)
+    tabs.add_theme_font_size_override("font_size",12 if tiny else 16)
     if is_instance_valid(mission_label):
-        mission_label.add_theme_font_size_override("font_size",17 if radar_compact else 21)
+        mission_label.add_theme_font_size_override("font_size",17 if tiny else 21)
     if is_instance_valid(mission_caption):
-        mission_caption.add_theme_font_size_override("font_size",12 if radar_compact else 14)
+        mission_caption.add_theme_font_size_override("font_size",12 if tiny else 14)
     SafeOverlay.remap_legacy_anchors(self,SafeOverlay.parent_rect(self,_safe_overlay_viewport))
 
 func _label(content: String, size: int = 15, color: Color = Color("#D8E5ED")) -> Label:
@@ -294,8 +299,10 @@ func refresh_from_state(state: Dictionary, viewer: int = 0, vs_ai: bool = false,
     var drawer: Dictionary = TacticalAlerts.build_drawer(state,viewer,vs_ai)
     var data: Dictionary = drawer["overview"]
     var priorities: Dictionary = drawer["priorities"]
-    if data == _data and priorities == _priorities:
+    var level: String = "Dificultad del rival: "+Difficulty.title(state.get("ai_level",Difficulty.USUAL)) if vs_ai else ""
+    if data == _data and priorities == _priorities and level == _level:
         return
+    _level = level
     var tab: int = tabs.current_tab
     _data = data
     _priorities = priorities
@@ -330,7 +337,7 @@ func render() -> void:
     summary_label.text = str(_data.get("summary",""))
     metric_labels["cities"].text = "CIUDADES  %d" % int(_data.get("owned_cities",0))
     metric_labels["bases"].text = "BASES  %d" % int(_data.get("owned_bases",0))
-    metric_labels["alerts"].text = "ALERTAS  %d" % int(_priorities.get("total",0))
+    metric_labels["alerts"].text = "POR HACER  %d" % int(_priorities.get("total",0))
     mission_banner = PanelContainer.new()
     mission_banner.name = "MisionActualVerificada"
     mission_banner.add_theme_stylebox_override("panel",
@@ -339,11 +346,13 @@ func render() -> void:
     var mission_column := VBoxContainer.new()
     mission_column.add_theme_constant_override("separation",5)
     mission_banner.add_child(mission_column)
-    mission_column.add_child(_label("MISIÓN ACTIVA",12,GameUiTheme.GOLD))
+    mission_column.add_child(_label("MISIÓN ACTIVA",13,GameUiTheme.GOLD))
     mission_label = _label(str(_data.get("objective","")),17 if radar_compact else 21,Color("#F5E9CD"))
     mission_column.add_child(mission_label)
     mission_caption = _label(str(_data.get("details","")),12 if radar_compact else 14,Color("#C1D7E1"))
     mission_column.add_child(mission_caption)
+    if not _level.is_empty():
+        mission_column.add_child(_label(_level,12 if radar_compact else 14,GameUiTheme.GOLD))
     var relays: Array = _data.get("relays",[])
     if not relays.is_empty():
         _section(overview_body,"RELÉS DE COMUNICACIONES")
@@ -376,7 +385,7 @@ func render() -> void:
                 caption += " · +%d cr./turno para su propietario" % int(site["income"])
             _location_row(sites_body,str(site.get("label","Instalación")),caption,site["pos"],"site",int(site.get("priority",3)))
     var alert_count: int = int(_priorities.get("total",0))
-    _section(alerts_body,"ALERTAS Y PRIORIDADES  /  %d" % alert_count)
+    _section(alerts_body,"POR HACER ESTE TURNO  /  %d" % alert_count)
     var summary: String = "Críticas %d · Suministros %d · Tropas listas %d · Bases listas %d · Objetivos %d" % [
         int(_priorities.get("urgent",0)),int(_priorities.get("supplies",0)),
         int(_priorities.get("ready_units",0)),int(_priorities.get("ready_bases",0)),

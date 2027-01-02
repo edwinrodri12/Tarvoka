@@ -94,7 +94,7 @@ static func finish_materials(model: Node3D) -> int:
         var original: StandardMaterial3D = piece.material_override as StandardMaterial3D
         if original == null:
             continue
-        var mat: StandardMaterial3D = original.duplicate(true) as StandardMaterial3D
+        var mat: StandardMaterial3D = original.duplicate() as StandardMaterial3D
         var metal_part: bool = "Ribete" in piece.name or "Viga" in piece.name or "Rejilla" in piece.name
         var ceramic: bool = "FaldonSegmentado" in piece.name and (
             piece.name.ends_with("_00") or piece.name.ends_with("_04"))

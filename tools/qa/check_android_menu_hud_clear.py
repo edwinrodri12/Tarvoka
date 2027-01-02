@@ -9,6 +9,13 @@ regenerated after the integrated 15-dec Home/Settings layouts from run
 cycle-01/settings.png: every launch, relaunch, resume, settings and return
 frame and accepted sample of that run is clear, and real battle captures
 with the indicators (artifact 17245597881) are rejected in all regions.
+The settings reference was taken again from run 51519415184, artifact
+17742151321, cycle-01/settings.png: the view options moved into the settings
+(24-dec) and its three reviewed frames are free of battle controls.
+Since the home menu fits its nine rows (24-dec) the same tap opens Settings on
+PANTALLA, no longer the Academy on CONTROLES: signal and attention now lie on
+the active tab. Those two are computed from the theme colours, not captured;
+replace them with the next reviewed cycle-01/settings.png.
 This is a fixed-viewport regression gate, not a general HUD detector.
 Reviewed layout or palette changes require regenerating the references.
 """
@@ -35,7 +42,7 @@ MAX_CHANGED = .18
 CHANNEL_DELTA = 20
 CLEAN = {
     'home': 'eJwLD9JNidFPitJnE5YXkVPil1JkE5YP8ddxdNRMjzNIjzMIC9RlE5anGxLTtyOIOGW06YZSYgzs7TX9fXSC/HSaik29PbSjQvSsrDXoGSaDOXwGKhyGbPgoYEP0U0NW+OhgQ9RRAwAdWnnj',
-    'settings': 'eJzzteTzHamot0QDjvpKNJG5cIRHe1eespaBpnx6Fx41VQmy5lY69FNjratAsZrGNAVDMx2FzB5cgdNXotlaYiKsqCVqHy5p4j5ikXJ2Hwhl9eJBNLI6Kq9a1y08JLPMITxNyznExDc2MK0YTc3E+ctSyptTypty67vq+qZnVLUaekWhqfFNKgjJLIstrHWPzU4ua/RNLkgsaaBa+OAKlmwEGwCwbwsU',
+    'settings': 'eNrzteTzHamou1iLICJoiHxGD0E1CvRUk0klNVl9BANH1CFC0sR9xCLlrF7lrB78iBb2yph7xhTUmPrGhmVXuERl6riGWQUlhmSWIatRtPadvHBFVk17Vm1Hbn1n06TZ2bUdQC3IauQsvcOyyoFGJZU1usflpFY0h2aWpZQ3US98eggiAGSeCc0=',
 }
 
 

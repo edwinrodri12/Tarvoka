@@ -40,7 +40,7 @@ static func _present(state: Dictionary, cell: Vector2i, viewer: int, explored: b
             "kind":"unknown","title":"ZONA SIN EXPLORAR",
             "location":"%d,%d" % [cell.x+1,cell.y+1],
             "movement":"Movimiento: sin datos","defense":"Cobertura: sin datos",
-            "status":"El terreno permanece oculto. Envia una unidad exploradora.",
+            "status":"El terreno permanece oculto. Envía una unidad exploradora.",
             "owner":"Sin confirmar","production":false,"capture_pending":false
         }
     var kind: String = Terrain.tile_at(state["terrain"],cell)
@@ -66,7 +66,7 @@ static func _present(state: Dictionary, cell: Vector2i, viewer: int, explored: b
     var category := "terrain"
     if not marker.is_empty():
         category = "building"
-        title = str(Inspect.SITE_NAMES.get(str(marker.get("kind","")),"Instalacion")).to_upper()
+        title = str(Inspect.SITE_NAMES.get(str(marker.get("kind","")),"Instalación")).to_upper()
         var known: bool = bool(marker.get("owner_known",false))
         var side: int = int(marker.get("owner",-2))
         owner = "Sin confirmar"
@@ -84,22 +84,22 @@ static func _present(state: Dictionary, cell: Vector2i, viewer: int, explored: b
         if site_type == "city":
             var income: int=int(marker.get("income",0))
             if active:
-                status="Ingresos: +%d creditos por turno del propietario." % income
+                status="Ingresos: +%d créditos por turno del propietario." % income
             elif finished:
-                status="Ingreso base: +%d creditos por turno (partida finalizada)." % income
+                status="Ingreso base: +%d créditos por turno (partida finalizada)." % income
             else:
-                status="Ingreso base: +%d creditos por turno (solo consulta · acciones no disponibles)." % income
+                status="Ingreso base: +%d créditos por turno (solo consulta · acciones no disponibles)." % income
         elif own_producer and not active:
             status = "Partida finalizada · instalación de producción (solo consulta)." if finished else "Instalación de producción · acciones no disponibles."
         elif production:
             var producer_text: Dictionary = {
-                "ready":"Produccion disponible","used":"Ya produjo este turno",
-                "wait":"Espera tu turno","funds":"Creditos insuficientes",
-                "blocked":"Produccion bloqueada"
+                "ready":"Producción disponible","used":"Ya produjo este turno",
+                "wait":"Espera tu turno","funds":"Créditos insuficientes",
+                "blocked":"Producción bloqueada"
             }
-            status = str(producer_text.get(str(marker.get("status","")),"Sin produccion disponible"))
+            status = str(producer_text.get(str(marker.get("status","")),"Sin producción disponible"))
         else:
-            status = "Instalacion militar. Propiedad %s." % owner.to_lower()
+            status = "Instalación militar. Propiedad %s." % owner.to_lower()
         if capture_pending:
             status += " %s." % marker["caption"]
     return {

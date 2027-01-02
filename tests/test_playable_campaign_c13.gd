@@ -1,5 +1,9 @@
 extends SceneTree
 
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
+
 const Access = preload("res://scripts/core/CampaignAccess.gd")
 const Refine = preload("res://scripts/core/CampaignRefineryMission.gd")
 const Valley = preload("res://scripts/core/CampaignValleyMission.gd")
@@ -8,6 +12,7 @@ const Ledger = preload("res://scripts/core/CampaignNarrativeLedger.gd")
 const Scene = preload("res://scenes/CampaignChapter13.tscn")
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     call_deferred("_run")
 
 static func _earn_c12() -> void:
@@ -49,7 +54,7 @@ func _run() -> void:
     _tap(screen,Vector2i(2,3))
     screen.special_button.pressed.emit()
     _tap(screen,Refine.WORKSHOP)
-    assert(screen.confirm.visible and screen.confirm.text == "FABRICAR G09")
+    assert(screen.confirm.visible and screen.confirm.text == "FABRICAR TANQUE")
     screen.confirm.pressed.emit()
     _tap(screen,Refine.CONSOLE)
     screen.confirm.pressed.emit()
@@ -61,7 +66,7 @@ func _run() -> void:
     for order in ["move:G:5:4","end","move:N1:6:4","attack:N1:N","end","move:N1:7:3",
             "attack:N1:N","move:G:6:4","end","end"]:
         screen._apply(order)
-    assert(screen.status_label.text.contains("G09") and Store.load(Access.C13_ARCHIVE) == screen.mission)
+    assert(screen.status_label.text.contains("TANQUE") and Store.load(Access.C13_ARCHIVE) == screen.mission)
     assert(Access.progress_snapshot()["earned_profiles"] == ["G08","G09"])
     assert(Ledger.snapshot()["chapters"][13]["decision"] == {"field_supply":false})
     await process_frame

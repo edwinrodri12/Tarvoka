@@ -63,9 +63,10 @@ def documented(repo, tracks):
     require(approval['approval'] == '2026-12-14' and approval['status'].startswith('artistic approval;'), 'Unexpected approval record')
     rows = approval['assets']
     require(set(rows) == {'assets/audio/music/'+name+'.ogg' for name in APPROVED_IDS}, 'Approval inventory mismatch')
-    for name in APPROVED_IDS:
-        require(rows['assets/audio/music/'+name+'.ogg']['sha256'] == tracks[name]['sha256'], 'Approved master mismatch: '+name)
-    return approval['approval']
+    # The archive applies to exact audio bytes, even when the route ID
+    # is kept for compatibility with saved games and the director.
+    return {name: approval['approval'] for name in APPROVED_IDS
+            if rows['assets/audio/music/'+name+'.ogg']['sha256'] == tracks[name]['sha256']}
 
 
 def observations(path, tracks):
@@ -87,19 +88,19 @@ def observations(path, tracks):
 
 def audit(repo, reviews=None):
     tracks = catalog(repo)
-    date = documented(repo, tracks)
+    dates = documented(repo, tracks)
     notes = observations(reviews, tracks) if reviews is not None else {}
     rows = []
     for name, t in tracks.items():
-        approved = name in APPROVED_IDS
+        approved = name in dates
         observation = notes.get(name, {'verdict':'','notes':''})
         rows.append({'id':name, 'title':t['title'], 'category':t['category'], 'context':t['context'], 'sha256':t['sha256'],
                      'seconds':t['seconds'], 'loop':t['loop'], 'artistic_status':'documented_approval' if approved else 'pending_documented_approval',
-                     'approval_date':date if approved else None, 'listening_observation':observation,
+                     'approval_date':dates.get(name), 'listening_observation':observation,
                      'review_conflict':approved and observation['verdict']=='revisar'})
     return {'schema':1,'scope':'Documented approval inventory and unverified listening observations; no release authorization',
             'approval_record':APPROVAL,'approval_record_sha256':APPROVAL_SHA,'track_count':43,
-            'documented_approved':len(APPROVED_IDS),'pending_documented_approval':43-len(APPROVED_IDS),
+            'documented_approved':len(dates),'pending_documented_approval':43-len(dates),
             'listening_observations':len(notes),'pending_listening_verdict':sum(not r['listening_observation']['verdict'] and r['artistic_status']!='documented_approval' for r in rows),
             'flagged_for_review':sum(r['listening_observation']['verdict']=='revisar' for r in rows),
             'release_authorized':False,'tracks':rows}

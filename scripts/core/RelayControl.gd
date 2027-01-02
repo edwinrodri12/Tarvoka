@@ -13,7 +13,8 @@ const MAX_FAIR_SCORE := 100000
 # A living unit captures the relay under it only when its faction ENDS a turn.
 # Each relay owned after that capture earns one signal point per completed turn.
 # No extra actions, economy, production, buffs, or hidden RNG.
-static func create(terrain: Array, target: int = DEFAULT_TARGET, fair_round: bool = false, first_faction: int = 0) -> Dictionary:
+# "moved": relays out of their usual cell on this map (Scenarios.moved_posts).
+static func create(terrain: Array, target: int = DEFAULT_TARGET, fair_round: bool = false, first_faction: int = 0, moved: Dictionary = {}) -> Dictionary:
     if target < 2 or target > MAX_TARGET or not Rules.valid_terrain(terrain):
         return {}
     # Classic games keep the original two diagonal relays. Modern tactical
@@ -31,7 +32,8 @@ static func create(terrain: Array, target: int = DEFAULT_TARGET, fair_round: boo
             var old: Vector2i = locations[i]
             locations[i] = Vector2i(Scenarios.scale_x(old.x,dims),Scenarios.scale_y(old.y,dims))
     var nodes: Array = []
-    for position in locations:
+    for usual in locations:
+        var position: Vector2i = moved.get(usual,usual)
         if Rules.movement_cost(str(terrain[position.y][position.x])) < 0:
             return {}
         nodes.append({"pos": position, "owner": -1})

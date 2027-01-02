@@ -25,10 +25,21 @@ static func is_visual_command_city(kind: String,position: Vector2i,
     var right := Vector2i(Scenarios.scale_x(7,map_size),Scenarios.scale_y(1,map_size))
     return position == left or position == right
 
+# Home cities mark their own capital; older battles use the landmarks above.
+static func is_headquarters(economy: Dictionary, kind: String, position: Vector2i,
+        map_size: Vector2i) -> bool:
+    var marked: bool = false
+    for site in economy.get("sites",[]):
+        if site is Dictionary and site.get("capital") is bool and site["capital"]:
+            if site.get("pos") == position:
+                return kind == "city"
+            marked = true
+    return not marked and is_visual_command_city(kind,position,map_size)
+
 static func faction_index(state: Dictionary,public_owner: int) -> int:
     # -2 is "seen but current owner unconfirmed", -1 is neutral.
     # NEVER map either to a selected faction: doing so leaks hidden ownership.
-    if public_owner not in [0,1]:
+    if public_owner not in Identity.SEATS:
         return -1
     return Identity.index_for(Identity.key_for(state,public_owner))
 

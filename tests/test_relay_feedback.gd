@@ -19,8 +19,8 @@ func _run() -> void:
     board.state = Session.start(units, map, 0, false, true)
     board.finish_turn()
     assert(board.state["control"]["scores"] == [1,0])
-    assert(board.message.contains("1 reles capturados"))
-    assert(board.message.contains("+1 senal"))
+    assert(board.message.contains("1 relés capturados"))
+    assert(board.message.contains("+1 señal"))
 
     # AI report is calculated AFTER the actual scored end of turn,
     # even when an AI unit has already used its action.
@@ -29,8 +29,8 @@ func _run() -> void:
     board.state["units"][1]["acted"] = true
     board._play_ai_turn()
     assert(board.state["control"]["scores"] == [0,1])
-    assert(board.last_enemy_turn_report.contains("1 reles capturados"))
-    assert(board.last_enemy_turn_report.contains("+1 senal"))
+    assert(board.last_enemy_turn_report.contains("1 relés capturados"))
+    assert(board.last_enemy_turn_report.contains("+1 señal"))
     assert(board.state["faction"] == 0)
 
     # Score victory must NOT misleadingly say it is the human's turn.
@@ -41,8 +41,8 @@ func _run() -> void:
     board._play_ai_turn()
     assert(board.state["winner"] == 1)
     assert(board.state["faction"] == 1)
-    assert(board.message.contains("Victoria de faccion 2"))
-    assert(board.last_enemy_turn_report.contains("0 reles capturados, +1 senal"))
+    assert(board.message.contains("Victoria de "+preload("res://scripts/ui/FactionIdentity.gd").name_for(board.state,1)))
+    assert(board.last_enemy_turn_report.contains("0 relés capturados, +1 señal"))
 
     var previous: Dictionary = board.state.duplicate(true)
     board.finish_turn()

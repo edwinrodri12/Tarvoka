@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
@@ -9,6 +10,7 @@ const Escort = preload("res://scripts/core/CampaignEscort.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
 
 const CHAPTER := "C24"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const LIMIT := 7
 const GROUP := Vector2i(6,4)
 const EXIT := Vector2i(1,4)
@@ -36,7 +38,10 @@ static func terrain() -> Array:
         ["forest","mountain","forest","plain","forest","plain","forest","plain","forest","forest"]
     ]
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var map: Array = terrain()
     var units: Array = Logistics.equip_army([
         Roles.make_unit("G",0,Vector2i(6,5),"line"),
@@ -85,7 +90,7 @@ static func _move(state: Dictionary, order: String, id: String, cell: Vector2i) 
 
 static func _escort(state: Dictionary, id: String, cell: Vector2i) -> bool:
     var field: Dictionary = state["field"]
-    var result: Dictionary = Escort.advance(state["crew"],field["units"],id,0,cell,EXIT,field["terrain"])
+    var result: Dictionary = Escort.advance(state["crew"],field["units"],id,0,cell,Maps.at(state,EXIT),field["terrain"])
     if not result["valid"]:
         return false
     state["crew"] = result["convoy"]
@@ -99,17 +104,17 @@ static func _end(state: Dictionary) -> void:
     field["units"] = Turns.begin_turn(field["units"],1)
     var step: int = state["flight"]+1
     if step < FLIGHT.size():
-        var motion: Dictionary = Move.move(field["units"],"A",FLIGHT[step],1,field["terrain"])
+        var motion: Dictionary = Move.move(field["units"],"A",Maps.at(state,FLIGHT)[step],1,field["terrain"])
         if motion["valid"]:
             field["units"] = motion["units"]
             state["flight"] = step
     var original: Array = field["terrain"]
     field["terrain"] = _route(state)
-    Field.approach(field,"N",1,Vector2i(7,3) if state["turn"] < 4 else Vector2i(4,3))
-    Field.approach(field,"P",1,Vector2i(7,5) if state["turn"] < 3 else Vector2i(6,5))
+    Field.approach(field,"N",1,Maps.at(state,Vector2i(7,3)) if state["turn"] < 4 else Maps.at(state,Vector2i(4,3)))
+    Field.approach(field,"P",1,Maps.at(state,Vector2i(7,5)) if state["turn"] < 3 else Maps.at(state,Vector2i(6,5)))
     field["terrain"] = original
     for rival in HOSTILES:
-        for target in ALLIES:
+        for target in Field.targets(field,rival,ALLIES):
             if Field.fire(field,rival,target,1):
                 break
     field["units"] = Turns.begin_turn(field["units"],0)
@@ -122,7 +127,7 @@ static func _defeat(state: Dictionary, reason: String) -> void:
 
 static func _withdraw(state: Dictionary, id: String) -> bool:
     var actor: Dictionary = Field.unit(state["field"],id)
-    if actor["hp"] <= 0 or Field.distance(actor["pos"],EXIT) > 2:
+    if actor["hp"] <= 0 or Field.distance(actor["pos"],Maps.at(state,EXIT)) > 2:
         return false
     if state["crew"]["arrived"]:
         state["status"] = "won"
@@ -142,7 +147,7 @@ static func act(state: Dictionary, order: String) -> Dictionary:
     var field: Dictionary = next["field"]
     if order == "end":
         _end(next)
-        if state["turn"] == LIMIT:
+        if state["turn"] == Level.limit(state,LIMIT,CHAPTER):
             _defeat(next,"deadline")
         else:
             next["turn"] += 1
@@ -169,7 +174,7 @@ static func act(state: Dictionary, order: String) -> Dictionary:
     return {"valid":true,"state":next}
 
 static func progress_text(state: Dictionary) -> String:
-    return "Ronda %d/%d · Retaguardia %s" % [state["turn"],LIMIT,"a salvo" if state["crew"]["arrived"] else "en el corredor"]
+    return "Ronda %d/%d · Retaguardia %s" % [state["turn"],Level.limit(state,LIMIT,CHAPTER),"a salvo" if state["crew"]["arrived"] else "en el corredor"]
 
 static func completed(state: Dictionary) -> bool:
     return state.get("status") in ["won","lost"] and not encode(state).is_empty()

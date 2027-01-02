@@ -101,4 +101,4 @@ static func defensive_description(unit: Dictionary, terrain: Array, economy: Dic
     if urban:
         cover += CITY_COVER
     var position_name := "altura" if kind == "mountain" else ("bosque" if kind == "forest" else ("carretera" if kind == "road" else "llanura"))
-    return "Posicion %s: +%d cobertura%s." % [position_name,cover," (ciudad +1)" if urban else ""]
+    return "Posición %s: +%d cobertura%s." % [position_name,cover," (ciudad +1)" if urban else ""]

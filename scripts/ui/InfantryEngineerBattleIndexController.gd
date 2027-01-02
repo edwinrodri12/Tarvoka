@@ -20,8 +20,9 @@ var _receipt: Dictionary={}
 var _generation: int=0
 var _settle_frames: int=0
 
+# A ready-made engineer (UnitArtShelf.gd) is a single mesh, shared by all.
 func _eligible(model: Node3D,scene: Node3D)->bool:
-    return is_instance_valid(model) and not model.is_queued_for_deletion() and model.get_parent()==scene and model.is_visible_in_tree() and str(model.name).begins_with("Unidad3D_") and str(model.get_meta("tarvoka_engineer_game_role",""))=="engineer" and int(model.get_meta("tarvoka_infantry_lod",0))==8 and int(model.get_meta(Accessory.INSTALLED,0))==Accessory.EXPECTED_SAVING and Review._eligible(model)
+    return is_instance_valid(model) and not model.has_meta(&"unit_art") and not model.is_queued_for_deletion() and model.get_parent()==scene and model.is_visible_in_tree() and str(model.name).begins_with("Unidad3D_") and str(model.get_meta("tarvoka_engineer_game_role",""))=="engineer" and int(model.get_meta("tarvoka_infantry_lod",0))==8 and int(model.get_meta(Accessory.INSTALLED,0))==Accessory.EXPECTED_SAVING and Review._eligible(model)
 
 func _active_scene()->Node3D:
     if _scene==null:

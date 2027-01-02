@@ -165,7 +165,7 @@ func _run() -> void:
     board.new_game(0,true,false,false,true,true)
     board.finish_turn()
     assert(int(board.state["faction"]) == 0 or int(board.state["winner"]) != -1)
-    assert(board.last_enemy_turn_report.contains("refuerzos producidos"))
+    assert(board.last_enemy_turn_report.contains("Refuerzos producidos"))
     assert(not Codec.encode(board.state).is_empty())
     board.queue_free()
 

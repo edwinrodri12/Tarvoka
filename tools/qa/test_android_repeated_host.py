@@ -21,6 +21,8 @@ case "$*" in
   'shell getprop ro.build.version.sdk') echo 33 ;;
   'shell pm list packages '*) ;;
   'install '*) echo Success ;;
+  'shell cmd locale set-app-locales '*' --locales es-ES') ;;
+  'shell cmd locale get-app-locales '*) echo 'Locales for the game for user 0 are [es-ES]' ;;
   'shell cmd package resolve-activity '*) echo "$pkg/GodotApp" ;;
   'shell settings put secure immersive_mode_confirmations confirmed') ;;
   'shell settings get secure immersive_mode_confirmations') echo confirmed ;;

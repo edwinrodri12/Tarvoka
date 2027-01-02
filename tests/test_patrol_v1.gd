@@ -5,6 +5,7 @@ const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 var issues: int = 0
 func _initialize() -> void:
+    preload("res://tests/reduced_models.gd").units()
     call_deferred("_run")
 func check(ok: bool, message: String) -> void:
     if not ok:

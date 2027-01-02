@@ -1,5 +1,7 @@
 # TARVOKA · Registro de revisión con Godot 4.3
 
+**Música vigente en la rama de audio** · [Pulso táctico](OST43_PULSO_TACTICO.md) renueva las 43 pistas. Las aprobaciones y pruebas de APK que se citan abajo corresponden a versiones anteriores.
+
 **Reanudación** · [Cambios y verificaciones posteriores a 9e48d96](REVISION_CONTINUA_43.md). El informe siguiente conserva la línea de base. Los dos TSV ya incluyen la continuación.
 
 Rama `integration/qa-playable-43-b24c4c4`. Base examinada `b24c4c41435103534de470ebf3cb578387591f3c`. Revisión jugable de la compilación `a5ee51f110031b57f413bb0bff557370e89beabb`. Esta entrega queda en la rama de integración, sin fusión en main, publicación, compra ni aprobación artística nueva.

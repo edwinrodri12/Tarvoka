@@ -13,6 +13,7 @@ var heading := Vector2.ZERO
 
 func _ready() -> void:
     mouse_filter = Control.MOUSE_FILTER_IGNORE
+    texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
     custom_minimum_size = Vector2(70,70)
 
 func configure(next_role: String, next_tint: Color) -> void:

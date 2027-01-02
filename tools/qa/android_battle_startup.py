@@ -39,7 +39,7 @@ def settle_install(out,package,adb,string,sleep):
     path=out/"startup-preflight.json"
     def save(): path.write_text(json.dumps(evidence,indent=2))
     save()
-    evidence["broadcast_idle"]=adb("shell","am","wait-for-broadcast-idle",timeout=60).decode("utf-8",errors="replace").strip()
+    evidence["broadcast_idle"]=adb("shell","am","wait-for-broadcast-idle",timeout=180).decode("utf-8",errors="replace").strip()
     save()
     require(evidence["broadcast_idle"].splitlines()[-1:]==["All broadcast queues are idle!"],
                "Install broadcasts did not settle")

@@ -98,7 +98,7 @@ func _run() -> void:
     main.board.ai_enabled=false
     var baseline: Dictionary=main.board.state.duplicate(true)
     var menus: Array=main._opaque_navigation_screens()
-    assert(menus.size()==8)
+    assert(menus.size()==9) # with the Wi-Fi duel screen
     var viewport:=Rect2(0,0,1520,720)
     var safe_bottom: Rect2=Mapper.project(Rect2(0,0,2280,1080),Rect2(0,0,2280,1014),viewport)
     var safe_cutout: Rect2=Mapper.project(Rect2(0,0,2280,1080),Rect2(60,24,2190,1014),viewport)

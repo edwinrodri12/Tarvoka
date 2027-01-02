@@ -62,6 +62,10 @@ func _run() -> void:
     for key in Prefs.FIELDS:
         panel.sliders[key].value=draft[key]
     assert(panel._draft()==draft and director.preferences()==Prefs.DEFAULTS and not FileAccess.file_exists(Prefs.PATH))
+    # Saved by itself shortly after the last slider moves; no button to press.
+    assert(not panel.apply_button.is_visible_in_tree())
+    await create_timer(0.4).timeout
+    assert(director.preferences()==draft and Prefs.open_or_migrate()["values"]==draft)
     var count:=0
     # Four samples are synthetic logical rectangles, not Android measurements.
     for safe in [Rect2(0,0,1520,676),Rect2(40,16,1460,660),Rect2(40,16,1460,500),Rect2(0,0,1520,676)]:
@@ -81,7 +85,6 @@ func _run() -> void:
             var label: Label=panel.values[key]
             assert(label.text=="%d%%"%draft[key] and scroll.get_global_rect().grow(0.05).encloses(label.get_global_rect()))
             count+=1
-        await reach(panel.apply_button,scroll,safe,"apply")
         await reach(panel.preview_button,scroll,safe,"preview")
         var restore: Button=null
         for child in panel.get_children():
@@ -89,18 +92,19 @@ func _run() -> void:
                 restore=child
         assert(restore!=null)
         await reach(restore,scroll,safe,"restore")
-        count+=3
-        assert(panel._draft()==draft and director.preferences()==Prefs.DEFAULTS and not FileAccess.file_exists(Prefs.PATH))
+        count+=2
+        assert(panel._draft()==draft and director.preferences()==draft)
         assert(protected()==before and main.board.state==state and main.board.pending_order==pending)
-    assert(count==28)
+    assert(count==24)
+    # Restoring saves at once, and leaving the tab saves what was still pending.
+    panel._restore_defaults()
+    assert(panel._draft()==Prefs.DEFAULTS and director.preferences()==Prefs.DEFAULTS)
+    for key in Prefs.FIELDS:
+        panel.sliders[key].value=draft[key]
     settings.category_buttons[0].pressed.emit()
     settings.category_buttons[4].pressed.emit()
     await settle()
-    assert(panel._draft()==Prefs.DEFAULTS and not FileAccess.file_exists(Prefs.PATH))
-    for key in Prefs.FIELDS:
-        panel.sliders[key].value=draft[key]
-    await reach(panel.apply_button,scroll,Rect2(0,0,1520,676),"commit")
-    panel.apply_button.pressed.emit()
+    assert(panel._draft()==draft)
     assert(director.preferences()==draft and Prefs.open_or_migrate()["values"]==draft)
     var saved: PackedByteArray=FileAccess.get_file_as_bytes(Prefs.PATH)
     assert(not saved.is_empty())
@@ -126,5 +130,5 @@ func _run() -> void:
     main.queue_free()
     await settle()
     assert(Profile.finish())
-    print("PASS 28 audio controls across four safe samples; draft retention, single commit, failed save rollback and unchanged battle")
+    print("PASS 24 audio controls across four safe samples; saved by themselves and on leaving, failed save rollback and unchanged battle")
     quit(0)

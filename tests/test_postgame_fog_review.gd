@@ -127,7 +127,7 @@ static func _legacy_minimap(state: Dictionary, viewer: int = 0,
         var faction: int = int(unit.get("faction",-1))
         if faction != viewer and fog and not visible.has(cell):
             continue
-        result["units"].append({"pos":cell,"faction":faction})
+        result["units"].append({"pos":cell,"faction":faction,"own":faction==viewer})
     if state.has("economy"):
         for site in state["economy"]["sites"]:
             var cell: Vector2i = site["pos"]

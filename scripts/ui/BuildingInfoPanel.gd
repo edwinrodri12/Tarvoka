@@ -13,7 +13,7 @@ const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 
 const FUNCTIONS := {
     "city":"Centro urbano. Su control proporciona ingresos a cada nuevo turno del propietario.",
-    "factory":"Produce infantería y unidades básicas, según el catálogo de la partida.",
+    "factory":"Produce toda la infantería: guardia, baluarte y especialistas.",
     "armor_plant":"Taller de Blindados. Produce vehículos blindados y tanques según el nivel de la instalación y las reglas de la partida.",
     "artillery_depot":"Especialidad de artillería del Taller de Blindados. Produce artillería, lanzacohetes y defensa antiaérea; conserva su catálogo propio.",
     "drone_center":"Produce drones de reconocimiento, FPV y munición merodeadora según el nivel. Reabastece a las unidades aéreas.",
@@ -85,8 +85,11 @@ func _ready() -> void:
     identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     identity.add_theme_constant_override("separation",2)
     top.add_child(identity)
-    _make_text(identity,"TARVOKA  /  INSTALACIÓN",10,Chrome.MUTED)
+    _make_text(identity,"INSTALACIÓN",13,Chrome.MUTED)
     title_label = _make_text(identity,"EDIFICIO",18,Chrome.TEXT)
+    # A wrapping label that also clips has no height of its own: the name of
+    # the building was never seen.
+    title_label.autowrap_mode = TextServer.AUTOWRAP_OFF
     title_label.clip_text = true
     title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
     close_button = Button.new()
@@ -121,7 +124,7 @@ func _ready() -> void:
     info.add_child(allegiance)
     owner_label = _make_text(allegiance,"PROPIETARIO",13,Chrome.TEXT)
 
-    category_label = _make_text(info,"TIPO DE EDIFICIO",12,Chrome.GOLD)
+    category_label = _make_text(info,"TIPO DE EDIFICIO",14,Chrome.GOLD)
     function_label = _make_text(info,"",13,Chrome.TEXT)
 
     var vital := PanelContainer.new()
@@ -133,8 +136,8 @@ func _ready() -> void:
     vital.add_child(columns)
     income_label = _make_text(columns,"",13,Chrome.GOLD)
     status_label = _make_text(columns,"",13,Chrome.TEXT)
-    corner_label = _make_text(columns,"",12,Chrome.MUTED)
-    capture_label = _make_text(info,"",12,Chrome.MUTED)
+    corner_label = _make_text(columns,"",13,Chrome.MUTED)
+    capture_label = _make_text(info,"",13,Chrome.MUTED)
 
     production_button = Button.new()
     production_button.name = "AbrirCompraDeUnidades"
@@ -191,21 +194,22 @@ func bind_site(data: Dictionary, can_open_catalog: bool) -> void:
         _bound_accent = accent
         add_theme_stylebox_override("panel",
             Chrome.box_style(Color("#091B2AF4"),accent,12,10))
-        status_label.add_theme_color_override("font_color",accent)
-        owner_label.add_theme_color_override("font_color",accent)
+        status_label.add_theme_color_override("font_color",accent.lightened(0.35))
+        owner_label.add_theme_color_override("font_color",accent.lightened(0.35))
     var raw_emblem: Variant=data.get("owner_emblem")
     var emblem_id: int=raw_emblem if known and owner in [0,1] and raw_emblem is int and raw_emblem>=0 and raw_emblem<8 else -1
     if emblem_id != _bound_emblem or (emblem_id>=0 and emblem.texture==null):
         _bound_emblem = emblem_id
         emblem.texture = Factions.emblem_texture(emblem_id) if emblem_id>=0 else null
     emblem.visible = emblem.texture != null
+    emblem.get_parent().visible = emblem.visible
     title_label.text = str(data.get("title","Instalación")).to_upper()
     title_label.tooltip_text = title_label.text
     var raw_name: Variant=data.get("owner_name")
     var owner_name: String=raw_name if known and owner in [0,1] and raw_name is String else ""
     owner_label.text = "PROPIETARIO: %s%s" % [
         owner_text,("  ·  "+owner_name) if known and not owner_name.is_empty() else ""]
-    category_label.text = "TIPO  ·  "+("TALLER / ARTILLERÍA" if kind=="artillery_depot" else kind.replace("_"," ").to_upper())
+    category_label.text = "TIPO  ·  "+("TALLER / ARTILLERÍA" if kind=="artillery_depot" else preload("res://scripts/ui/SiteNames.gd").of(kind).to_upper())
     function_label.text = str(FUNCTIONS.get(kind,"Instalación estratégica del mapa."))
     income_label.visible = kind=="city"
     var income: Variant=data.get("income")

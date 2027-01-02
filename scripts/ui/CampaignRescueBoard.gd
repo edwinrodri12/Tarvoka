@@ -4,6 +4,10 @@ class_name TarvokaRescueBoard
 # Reuse exact touch geometry, selection and order overlays of C02. This
 # view receives only the C03 mission's detached public projection.
 const SITE_LABELS := {"substation":"S","hospital":"H","archive":"A","evacuation":"E"}
+const SITE_NAMES := {"substation":"SUBESTACIÓN","hospital":"HOSPITAL","archive":"ARCHIVO","evacuation":"EVACUACIÓN"}
+
+func _chapter() -> String:
+    return "C03"
 
 func _native_configuration() -> Dictionary:
     var labels: Dictionary = {}
@@ -13,8 +17,8 @@ func _native_configuration() -> Dictionary:
         props.append({"kind":"rubble","cell":cell})
     for id in view.get("sites",{}):
         var done: bool = id in view.get("repaired",[]) or (id=="archive" and view.get("archive_recovered",false)) or (id=="evacuation" and view.get("status")=="completed")
-        _append_label(labels,view["sites"][id],str(id).to_upper()+(" ✓" if done else ""))
-    return {"labels":labels,"faction":4,"props":props}
+        _append_label(labels,view["sites"][id],SITE_NAMES[id]+(" ✓" if done else ""))
+    return {"labels":labels,"faction":4,"props":props,"biome":NativeBiome.URBAN}
 
 func _draw() -> void:
     draw_rect(Rect2(Vector2.ZERO,size),Chrome.BACKGROUND)
@@ -23,8 +27,8 @@ func _draw() -> void:
     var t: float = _tile_size()
     var font_size: int = clampi(int(t*0.32),12,24)
     var terrain: Array = view["field"]["terrain"]
-    for y in range(8):
-        for x in range(10):
+    for y in range(grid().y):
+        for x in range(grid().x):
             var cell := Vector2i(x,y)
             var tile := Rect2(_origin()+Vector2(cell)*t,Vector2(t-1,t-1))
             draw_rect(tile,Style.terrain_color(str(terrain[y][x]),x,y))
@@ -58,7 +62,7 @@ func _draw() -> void:
         draw_arc(center,t*0.28,0,TAU,28,fill.darkened(0.45) if acted else fill,2.5,true)
         if unit["id"] == selected:
             draw_arc(center,t*0.35,0,TAU,28,Chrome.GOLD,3,true)
-        var symbol: String = ("I" if unit["role"] == "engineer" else "G")+str(unit["id"]).right(1)
+        var symbol: String = {"engineer":"I","line":"G"}.get(unit["role"],"V")+str(unit["id"]).right(1)
         _label_at(symbol,center,fill.darkened(0.15) if acted else Color.WHITE,font_size)
         if moved:
             draw_circle(center+Vector2(t*0.23,t*0.23),maxf(2,t*0.055),Color("#8AA7BA"))

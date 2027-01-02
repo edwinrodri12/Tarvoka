@@ -981,6 +981,7 @@ func check_observed_ai_navigation(sea: Array) -> void:
     print("M07 AI MOVE INTEGRITY: mutated confirmed HP rejected")
 
 func _initialize() -> void:
+    preload("res://tests/reduced_models.gd").units()
     call_deferred("_run")
 
 func check(value: bool, label: String) -> void:

@@ -39,7 +39,7 @@ func _run() -> void:
     relay.select(1)
     main._new_game()
     assert(board.state == previous)
-    assert(dialog.dialog_text.contains("5 clases experimentales"))
+    assert(dialog.dialog_text.contains("cinco clases básicas"))
     main._confirm_new_game()
     assert(board.specialized_roster and board.symmetric_setup)
     assert(board.state["units"].size() == 10)

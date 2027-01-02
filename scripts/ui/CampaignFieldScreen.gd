@@ -2,13 +2,21 @@ extends Control
 
 # Ground campaign missions provide their scenario, store and briefings. This
 # controller owns selection, confirmation, save-before-apply and replay UI.
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const CheckpointReview = preload("res://scripts/ui/CampaignCheckpointReview.gd")
 const RadioLog = preload("res://scripts/ui/CampaignRadioLog.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Navigation = preload("res://scripts/ui/CampaignNavigation.gd")
+const Shell = preload("res://scripts/ui/CampaignBattleShell.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Board = preload("res://scripts/ui/CampaignFieldBoard.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Cards = preload("res://scripts/core/CampaignCards.gd")
+const Power = preload("res://scripts/core/CampaignPower.gd")
+const Flash = preload("res://scripts/ui/CommanderFlash.gd")
+const Prefs = preload("res://scripts/ui/DisplayPreferences.gd")
+const Level = preload("res://scripts/core/CampaignLevel.gd")
+const Tape = preload("res://scripts/core/ActionTape.gd")
 
 var mission_rules: Object
 var store: Object
@@ -25,6 +33,10 @@ var zoom_button: Button
 var side: PanelContainer
 var briefing_scroll: ScrollContainer
 var instructions: VBoxContainer
+var objective_label: Label
+var optional_label: Label
+var letters_label: Label
+var _told := -1 # The edition whose letters are explained.
 var return_button: Button
 var status_label: Label
 var radio: Label
@@ -34,10 +46,13 @@ var begin: Button
 var confirm: Button
 var cancel: Button
 var pass_turn: Button
+var power_button: Button # What the leader of the chapter can do, once.
+var power_note: Label
 var restart: Button
 var choices: HBoxContainer
 var restart_dialog: ConfirmationDialog
 var recovery_dialog: CheckpointReview
+var shell: Shell
 
 func _ready() -> void:
     theme = Chrome.create_theme()
@@ -78,7 +93,6 @@ func _ready() -> void:
     board.size_flags_vertical = Control.SIZE_EXPAND_FILL
     columns.add_child(board)
     board.cell_pressed.connect(_cell_pressed)
-    _button(header,"3D / 2D",board.toggle_native_view)
     # Give the title the remaining width instead of a quarter of the header.
     for control in header.get_children():
         if control is Button:
@@ -101,8 +115,13 @@ func _ready() -> void:
     radio = _label(detail,briefing["opening"],15)
     instructions = VBoxContainer.new()
     detail.add_child(instructions)
-    _label(instructions,briefing["objective"],16)
-    _label(instructions,briefing["optional"],14)
+    objective_label = _label(instructions,"",16)
+    optional_label = _label(instructions,"",14)
+    letters_label = _label(instructions,"",14)
+    letters_label.add_theme_color_override("font_color",Chrome.GOLD)
+    if Power.available(_chapter()):
+        _label(instructions,"PODER DE %s · %s. %s Una vez por misión, desde la segunda ronda." % [
+            str(Style.FACTIONS[briefing["faction"]]["name"]).to_upper(),Power.title(_chapter()),Power.description(_chapter())],14)
     radio_history = RadioLog.new()
     radio_history.name = "HistorialRadio"
     detail.add_child(radio_history)
@@ -115,18 +134,23 @@ func _ready() -> void:
     panel.add_child(choices)
     for choice in briefing["choices"]:
         _button(choices,briefing["choices"][choice],_apply.bind(choice))
+    power_note = _label(panel,"",14)
+    power_note.name = "NotaDePoder"
+    power_note.hide()
     var approval := HBoxContainer.new()
     panel.add_child(approval)
     confirm = _button(approval,"CONFIRMAR",_commit)
     cancel = _button(approval,"CANCELAR",_clear)
     var footer := HBoxContainer.new()
     panel.add_child(footer)
+    power_button = _button(footer,"PODER",_read_power)
+    power_button.name = "PoderDelLider"
     pass_turn = _button(footer,"FIN DE TURNO",_apply.bind("end"))
     restart = _button(footer,"REINICIAR",_confirm_restart)
     restart_dialog = ConfirmationDialog.new()
     restart_dialog.title = "Reiniciar misión"
     Chrome.style_confirmation(restart_dialog,"Reiniciar misión","Cancelar","danger")
-    restart_dialog.dialog_text = "Se reemplazará el checkpoint de esta misión."
+    restart_dialog.dialog_text = "Se reemplazará el avance de esta misión."
     restart_dialog.confirmed.connect(_restart)
     add_child(restart_dialog)
     recovery_dialog = CheckpointReview.new()
@@ -134,6 +158,15 @@ func _ready() -> void:
     recovery_dialog.confirmed.connect(_replace_unreadable_checkpoint)
     recovery_dialog.canceled.connect(_cancel_recovery)
     add_child(Navigation.new(_back, _cancel_for_system_back, [recovery_dialog, restart_dialog]))
+    shell = Shell.new({"title":briefing["title"],"faction":briefing["faction"],"board":board,"native":board.native_board,
+        "side":side,"briefing":briefing_scroll,"legacy":margin,"back":return_button,
+        "archive":[restart],"resync":_refresh,"begin":_begin,"resolved":_offers_next,
+        "mission":func() -> Dictionary: return mission,"again":_restart,
+        "saved":func() -> bool: return mission.is_empty() and not report.get("state",{}).is_empty(),"lost":func() -> bool: return mission.get("status") == "lost" and not _campaign_resolved(),
+        "status":func() -> String: return status_label.text,
+        "radio":func() -> String: return radio.text,
+        "waiting":func() -> bool: return mission.get("status") != "active" or mission_rules.choice_pending(mission)})
+    add_child(shell)
     report = CheckpointReview.read_report(checkpoint_path, store.load_report)
     _present_checkpoint()
     _refresh()
@@ -216,7 +249,7 @@ func _restart(replace_unreadable: bool = false) -> void:
             return
     if not _preserve_award():
         return
-    var fresh: Dictionary = briefing["setup"].call() if briefing.has("setup") else mission_rules.start()
+    var fresh: Dictionary = Level.open(briefing["setup"].call() if briefing.has("setup") else mission_rules.start(),Level.Difficulty.preferred(),mission_rules.CHAPTER)
     if not store.save(fresh,checkpoint_path):
         _set_notice("No se pudo guardar el inicio. Inténtalo de nuevo.")
         return
@@ -263,8 +296,25 @@ func _commit() -> void:
     if not pending_order.is_empty():
         _apply(pending_order)
 
+func _chapter() -> int:
+    return Power.number(mission_rules.CHAPTER)
+
+# First what it does and to how many; then the player confirms.
+func _read_power() -> void:
+    if mission.get("status") != "active" or mission_rules.choice_pending(mission):
+        return
+    var offer: Dictionary = Power.quote(_chapter(),mission)
+    pending = Vector2i(-1,-1)
+    pending_order = Power.ORDER if offer["ready"] else ""
+    _refresh()
+    power_note.text = "%s · %s\n%s" % [Power.title(_chapter()).to_upper(),Power.description(_chapter()),offer["summary"] if offer["ready"] else offer["reason"]]
+    power_note.show()
+    shell.sync()
+
 func _apply(order: String) -> void:
-    var result: Dictionary = mission_rules.act(mission,order)
+    Tape.begin()
+    var result: Dictionary = Power.activate(_chapter(),mission) if order == Power.ORDER else mission_rules.act(mission,order)
+    var steps: Array = Tape.end()
     if not result["valid"]:
         return
     if not store.save(result["state"],checkpoint_path):
@@ -273,7 +323,10 @@ func _apply(order: String) -> void:
     mission = result["state"]
     _set_notice("")
     _preserve_award()
+    board.tell(steps)
     _clear()
+    if order == Power.ORDER:
+        Flash.present(self,Power.key(_chapter()),Power.title(_chapter()),result["summary"],bool(Prefs.load_config(OS.has_feature("mobile"))["battery_saver"]),not steps.is_empty())
 
 func _clear() -> void:
     pending = Vector2i(-1,-1)
@@ -285,6 +338,28 @@ func _fit_debrief() -> void:
     side.custom_minimum_size.x = clampf(size.x * 0.50,320,540) if finished else 320
 
 func _refresh() -> void:
+    _refresh_mission()
+    shell.sync()
+
+# The rounds that the words mention are those of the level in play.
+func _at_level(words: String) -> String:
+    return Level.say(words,Level.Difficulty.preferred() if mission.is_empty() else Level.of(mission),mission_rules.CHAPTER)
+
+# The words of the mission and what the letters on the map stand for. One that
+# began before its reinforcements (CampaignMaps) is told as it was.
+func _tell(view: Dictionary) -> void:
+    var before: Dictionary = {} if Maps.reinforced(view) else briefing.get("before",{})
+    var objective: String = before.get("objective",briefing["objective"])
+    var optional: String = before.get("optional",briefing["optional"])
+    objective_label.text = _at_level(objective)
+    optional_label.text = _at_level(optional)
+    var edition: int = Maps.edition_of(view)
+    if edition != _told:
+        _told = edition
+        letters_label.text = Cards.key("%s %s" % [objective,optional],mission_rules.start(edition))
+        letters_label.visible = not letters_label.text.is_empty()
+
+func _refresh_mission() -> void:
     _fit_debrief()
     var active: bool = mission.get("status") == "active"
     var choosing: bool = active and mission_rules.choice_pending(mission)
@@ -297,14 +372,22 @@ func _refresh() -> void:
     begin.disabled = not _allowed() if mission.is_empty() else true
     choices.visible = choosing
     confirm.visible = active and not pending_order.is_empty()
+    power_note.hide()
+    power_button.visible = active and not choosing and not confirm.visible and Power.available(_chapter()) and not Power.used(mission)
+    if power_button.visible:
+        power_button.text = "★ PODER" if Power.quote(_chapter(),mission)["ready"] else "PODER"
     confirm.text = "CONFIRMAR ATAQUE" if pending_order.begins_with("attack:") else "CONFIRMAR MOVIMIENTO"
+    if pending_order == Power.ORDER:
+        confirm.text = "ACTIVAR PODER"
     cancel.visible = confirm.visible
     confirm.get_parent().visible = confirm.visible
     pass_turn.visible = active and not choosing
     pass_turn.disabled = confirm.visible
     restart.visible = not mission.is_empty()
     var view: Dictionary = mission if not mission.is_empty() else mission_rules.start()
-    board.markers = briefing["markers"].duplicate()
+    _tell(view)
+    # The briefing names the places of the first map of the chapter.
+    board.markers = Maps.at(view,briefing["markers"]).duplicate()
     if briefing.has("dynamic_markers"):
         board.markers.merge(briefing["dynamic_markers"].call(view))
     board.attack_tiles = {}
@@ -322,7 +405,7 @@ func _refresh() -> void:
         "won":
             status_label.text = briefing["victory"]
         "lost":
-            status_label.text = "DERROTA · "+briefing["failures"][mission["failure"]]
+            status_label.text = "DERROTA · "+_at_level(briefing["failures"][mission["failure"]])
         "active":
             status_label.text = mission_rules.progress_text(mission)
             for unit in mission["field"]["units"]:
@@ -345,6 +428,10 @@ func _zoom() -> void:
     board.toggle_zoom()
     zoom_button.text = "VISTA GENERAL" if board.magnification > 1.0 else "ACERCAR"
 
+# The last acts have their own button inside the report.
+func _offers_next() -> bool:
+    return not mission.is_empty() and _campaign_resolved()
+
 func _public_view(state: Dictionary) -> Dictionary:
     return briefing["presentation"].call(state) if briefing.has("presentation") else state
 
@@ -356,9 +443,11 @@ func _campaign_resolved() -> bool:
 func _back() -> void:
     var chapter: int = int(str(mission_rules.CHAPTER).trim_prefix("C"))
     get_tree().set_meta("tarvoka_return_to_story",mini(50,chapter+1) if _campaign_resolved() else chapter)
-    get_tree().change_scene_to_file.call_deferred("res://scenes/Main.tscn")
+    Shell.Curtain.leave(get_tree(),chapter)
 
 func _cancel_for_system_back() -> bool:
+    if shell.go_back():
+        return true
     if pending_order.is_empty():
         return false
     _clear()

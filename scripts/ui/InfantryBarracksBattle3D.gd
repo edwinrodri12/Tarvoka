@@ -23,6 +23,7 @@ const CELL_MODEL_SCALE=0.113
 const NEUTRAL_FACTION_ART=7
 const TemplateCache=preload("res://scripts/ui/UnitModelTemplateCache.gd")
 const Batcher=preload("res://scripts/ui/StaticMeshBatcher.gd")
+const Finished=preload("res://scripts/ui/FinishedBuilding3D.gd")
 
 # A visual tier is not an extra type of production facility and cannot
 # confer upgrades or bonuses. The game may explicitly set a visual tier
@@ -36,7 +37,7 @@ static func damage_for_site(site: Dictionary) -> int:
 
 static func color_index_for_owner(state: Dictionary,
         public_owner: int) -> int:
-    if public_owner not in [0,1]:
+    if public_owner not in Identity.SEATS:
         return NEUTRAL_FACTION_ART
     var key: String=Identity.key_for(state,public_owner)
     var index: int=Identity.index_for(key)
@@ -70,15 +71,30 @@ static func build(level: int,faction: int,damage: int) -> Node3D:
     model.set_meta("actual_3d_meshes",Base.mesh_count(model))
     return model
 
+# The node of a barracks without geometry yet, for its final building: see the
+# same function of CivilianCityBattle3D.
+static func bare(level: int,faction: int,damage: int) -> Node3D:
+    var model:=Node3D.new()
+    model.name="CuartelDeInfanteriaFinalV11"
+    model.scale=Vector3.ONE*CELL_MODEL_SCALE
+    for mark in ["tarvoka_infantry_barracks_v1","visual_only","game_visual_only"]:
+        model.set_meta(mark,true)
+    model.set_meta("tarvoka_building_kind","infantry_barracks_visual")
+    model.set_meta("visual_level",level)
+    model.set_meta("visual_faction",faction)
+    model.set_meta("visual_damage_stage",damage)
+    model.set_meta("approved_art_version",ART_VERSION)
+    return model
+
 static func build_site(state: Dictionary,site: Dictionary,
-        public_owner: int) -> Node3D:
+        public_owner: int,to_dress: bool=false) -> Node3D:
     if str(site.get("kind",""))!="factory":
         return null
     var level: int=tier_for_site(site)
     var damage: int=damage_for_site(site)
     var color_index: int=color_index_for_owner(state,public_owner)
     # R1: pure factory of (level, colour, damage); shared-template instance.
-    var model: Node3D=TemplateCache.cached("site_barracks|%d|%d|%d" % [level,color_index,damage],
+    var model: Node3D=bare(level,color_index,damage) if to_dress and Finished.ready("barracks",level,color_index,damage) else TemplateCache.cached("site_barracks|%d|%d|%d" % [level,color_index,damage],
         func() -> Node3D: return _batched(build(level,color_index,damage)))
     if model!=null:
         model.set_meta("site_kind","factory")

@@ -23,6 +23,7 @@ var camera:Camera3D
 var failures:int=0
 
 func _initialize() -> void:
+    preload("res://tests/reduced_models.gd").units()
     call_deferred("_run")
 
 func check(ok:bool,label:String) -> void:

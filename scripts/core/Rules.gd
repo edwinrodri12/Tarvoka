@@ -7,10 +7,15 @@ const Weather = preload("res://scripts/core/Weather.gd")
 const WIDTH := 10
 const HEIGHT := 8
 const TERRAIN_COST := {"plain": 1, "forest": 2, "road": 1, "mountain": 3, "water": -1}
-const DIRECTIONS := [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]
+static var DIRECTIONS := [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]
 
-const LARGE_SIZES := [Vector2i(24,18), Vector2i(40,30)]
-const MAX_AREA := 1200
+static var LARGE_SIZES := [Vector2i(16,12), Vector2i(24,18), Vector2i(32,24), Vector2i(40,30), Vector2i(48,36)]
+const MAX_AREA := 1728
+# Every size by its identifier, the one of saved choices and TV1 codes: the
+# first three came first. SIZE_ORDER goes from the smallest to the biggest.
+static var SIZES := [Vector2i(10,8), Vector2i(24,18), Vector2i(40,30), Vector2i(16,12), Vector2i(32,24), Vector2i(48,36)]
+static var CLASSIC_SIZES := [Vector2i(10,8), Vector2i(24,18), Vector2i(40,30)]
+static var SIZE_ORDER := [0,3,1,4,2,5]
 
 static func map_size(terrain: Array) -> Vector2i:
     if terrain.is_empty() or not (terrain[0] is Array):
@@ -20,17 +25,42 @@ static func map_size(terrain: Array) -> Vector2i:
 static func supported_size(size: Vector2i) -> bool:
     return size == Vector2i(WIDTH, HEIGHT) or size in LARGE_SIZES
 
+# The last fields found to be valid, kept apart from whoever may change them. A
+# turn asks about the same ones hundreds of times (the real one, and the ones
+# with what each side has not explored), from the game and from the thread of
+# the computer, and comparing two fields is much cheaper than reading one tile
+# by tile.
+const FIELDS := 4
+static var _fields: Array = []
+static var _fields_lock := Mutex.new()
+
 static func valid_terrain(terrain: Array) -> bool:
+    return not field(terrain).is_empty()
+
+# The copy kept of a valid field, the same one as long as its tiles are the
+# same: to be compared with is_same(), and never written. Empty if not valid.
+static func field(terrain: Array) -> Array:
+    _fields_lock.lock()
+    var known: Array = _fields
+    _fields_lock.unlock()
+    for one: Array in known:
+        if terrain == one:
+            return one
     var dims: Vector2i = map_size(terrain)
     if not supported_size(dims) or dims.x * dims.y > MAX_AREA:
-        return false
+        return []
     for row in terrain:
         if not (row is Array) or row.size() != dims.x:
-            return false
+            return []
         for tile in row:
             if not (tile is String) or not TERRAIN_COST.has(tile):
-                return false
-    return true
+                return []
+    var copy: Array = terrain.duplicate(true)
+    # A new list each time: the other thread may be reading the old one.
+    _fields_lock.lock()
+    _fields = [copy]+_fields.slice(0,FIELDS-1)
+    _fields_lock.unlock()
+    return copy
 
 # No-argument calls keep legacy 10x8 behavior. Authoritative actions must
 # explicitly supply the actual terrain array before checking boundaries.

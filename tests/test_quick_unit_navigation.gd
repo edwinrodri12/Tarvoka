@@ -7,15 +7,49 @@ const ShortcutChecks = preload("res://tests/helpers/ImmersiveShortcutChecks.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
+const Alerts = preload("res://scripts/ui/TacticalAlertsData.gd")
+const Radar = preload("res://scripts/ui/ObjectivesRadarData.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
+
+# Some drones leave the workshop with two or three points: new, they are well.
+# Only a wounded unit asks for help, in the queue and in both panels alike.
+func _light_drones() -> void:
+    var light := 0
+    for role in Roles.catalog(true):
+        var unit: Dictionary = Roles.make_unit("D",0,Vector2i(1,1),str(role))
+        var full: int = unit["hp"]
+        light += int(full <= 3)
+        assert(Navigation.wounds(unit) == 2 and not Navigation.critical(unit,""),str(role))
+        if full > 1:
+            unit["hp"] = 1
+            assert(Navigation.wounds(unit) == 0,str(role))
+        if full > 5:
+            unit["hp"] = 5
+            assert(Navigation.wounds(unit) == 1,str(role))
+    assert(light > 0)
+    var drone: Dictionary = Roles.make_unit("D",0,Vector2i(1,1),"fpv")
+    var foe: Dictionary = Roles.make_unit("X",1,Vector2i(8,5),"tank")
+    var state: Dictionary = Session.start([drone,foe],Scenarios.terrain(0),0,false,false,true,true)
+    for unit in state["units"]:
+        if unit["id"] == "X":
+            unit["hp"] = 1
+    assert(Navigation.in_need(state,0) == 0 and Navigation.in_need(state,1) == 1)
+    assert(Navigation.queues(state,0)["attention"].is_empty())
+    assert(Alerts.build(state,0)["urgent"] == 0 and Radar.build(state,0)["alerts"].is_empty())
+    for unit in state["units"]:
+        unit["hp"] = 1
+    assert(Navigation.in_need(state,0) == 1 and Navigation.queues(state,0)["attention"].size() == 1)
+    assert(Alerts.build(state,0)["urgent"] == 1 and Radar.build(state,0)["alerts"].size() == 1)
+    print("PASS light drones: whole they are well, wounded they ask for help")
 
 func _run() -> void:
     if not Storage.begin("quick_unit_navigation"):
         push_error("quick_unit_navigation QA requires an isolated profile")
         quit(1)
         return
+    _light_drones()
     var infantry: Dictionary = Roles.make_unit("A",0,Vector2i(1,1),"line")
     var tank: Dictionary = Roles.make_unit("T",0,Vector2i(1,2),"tank")
     var enemy: Dictionary = Roles.make_unit("X",1,Vector2i(8,5),"tank")

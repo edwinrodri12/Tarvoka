@@ -90,7 +90,7 @@ static func _rubber_normal() -> Texture2D:
 
 static func _coating(original: StandardMaterial3D, kind: String,
         rubber_bump: Texture2D) -> StandardMaterial3D:
-    var coat := original.duplicate(true) as StandardMaterial3D
+    var coat := original.duplicate() as StandardMaterial3D
     match kind:
         "armor":
             coat.metallic = 0.54

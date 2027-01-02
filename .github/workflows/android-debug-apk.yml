@@ -25,7 +25,7 @@ permissions:
 jobs:
   export-android-debug:
     runs-on: ubuntu-22.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     env:
       GODOT_VERSION: "4.3"
       GODOT_STATUS: "stable"
@@ -38,7 +38,9 @@ jobs:
         run: python3 tools/test_verify_android_debug_identity.py
 
       - name: Verify Android native ELF parser fixtures
-        run: python3 tools/test_verify_android_native_elf.py
+        run: |
+          python3 tools/test_verify_android_native_elf.py
+          python3 tools/test_prepare_android16.py
 
       - name: Verify playable resource audit fixtures
         run: |
@@ -62,7 +64,7 @@ jobs:
             SDKMANAGER="$(command -v sdkmanager)"
           fi
           yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;23.2.8568313"
           test -f "${ANDROID_HOME}/platforms/android-34/android.jar"
           test -x "${ANDROID_HOME}/build-tools/34.0.0/apksigner"
 
@@ -81,6 +83,7 @@ jobs:
           unzip -q /tmp/godot-templates.tpz -d /tmp/godot-template-extract
           cp /tmp/godot-template-extract/templates/android_debug.apk "$HOME/.local/share/godot/export_templates/4.3.stable/"
           cp /tmp/godot-template-extract/templates/android_release.apk "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          cp /tmp/godot-template-extract/templates/android_source.zip "$HOME/.local/share/godot/export_templates/4.3.stable/"
           printf '%s\n' '4.3.stable' > "$HOME/.local/share/godot/export_templates/4.3.stable/version.txt"
 
       # Persistent credentials are ONLY made available to a manually dispatched
@@ -162,9 +165,24 @@ jobs:
           git rev-parse HEAD
           timeout 300s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/tarvoka-android-import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/tarvoka-android-import.log; then exit 1; fi
-          timeout 300s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --export-debug Android build/TARVOKA-debug.apk 2>&1 | tee /tmp/tarvoka-android-export.log
-          if grep -E 'ERROR:|Assertion failed|Parse Error:|Failed to convert resized icon' /tmp/tarvoka-android-export.log; then exit 1; fi
+          # Built with the official Android project plus SurfaceGuard.java, which
+          # keeps the game from coming back black from the background.
+          python3 tools/prepare_android16.py project --guard-only --root . --template "$HOME/.local/share/godot/export_templates/4.3.stable/android_source.zip" --out /tmp/android-project.json
+          sed -i "s/^gradle_build\/use_gradle_build=false/gradle_build\/use_gradle_build=true/" export_presets.cfg
+          grep -q "^gradle_build/use_gradle_build=true" export_presets.cfg
+          # Without this the engine travels uncompressed: 42 MB more to download.
+          sed -i "s/^gradle_build\/compress_native_libraries=false/gradle_build\/compress_native_libraries=true/" export_presets.cfg
+          grep -q "^gradle_build/compress_native_libraries=true" export_presets.cfg
+          timeout 1200s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --export-debug Android build/TARVOKA-debug.apk 2>&1 | tee /tmp/tarvoka-android-export.log
+          if grep -E 'ERROR:|BUILD FAILED|Assertion failed|Parse Error:|Failed to convert resized icon' /tmp/tarvoka-android-export.log; then exit 1; fi
+          "${ANDROID_HOME}/build-tools/34.0.0/dexdump" build/TARVOKA-debug.apk > /tmp/tarvoka-classes.txt
+          grep -q 'Lcom/godot/game/SurfaceGuard;' /tmp/tarvoka-classes.txt
           test -s build/TARVOKA-debug.apk
+          python3 - <<'PY'
+          import zipfile
+          libraries = [i for i in zipfile.ZipFile("build/TARVOKA-debug.apk").infolist() if i.filename.endswith(".so")]
+          assert libraries and all(i.compress_type == zipfile.ZIP_DEFLATED for i in libraries), "uncompressed engine in the APK"
+          PY
           file build/TARVOKA-debug.apk
           sha256sum build/TARVOKA-debug.apk
 

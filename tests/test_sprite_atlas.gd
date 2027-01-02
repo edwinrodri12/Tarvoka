@@ -12,17 +12,17 @@ func _initialize() -> void:
 
 func _run() -> void:
     assert(Atlas.POSES == ["idle","move","attack","damaged"])
-    assert(Atlas.role_order().size()==32)
-    assert(Atlas.dimension() == Vector2i(768,1536))
+    assert(Atlas.role_order().size()==36)
+    assert(Atlas.dimension() == Vector2i(768,1920))
     assert(Atlas.CELL==96)
-    assert(Art.role_count()==32)
+    assert(Art.role_count()==36)
     assert(Atlas.region("not_a_role","idle")==Rect2i())
     assert(Atlas.region("tank","invalid")==Rect2i())
     assert(Atlas.svg_source("tank","invalid").is_empty())
     assert(Atlas.svg_source("unknown","idle").is_empty())
     var image: Image = Atlas.image_copy()
     assert(image!=null and not image.is_empty())
-    assert(image.get_size()==Vector2i(768,1536))
+    assert(image.get_size()==Vector2i(768,1920))
     var used: Dictionary = {}
     var drawn_frames := 0
     for role in Roles.ORDER + Arsenal.ORDER:
@@ -47,7 +47,7 @@ func _run() -> void:
             drawn_frames+=1
         assert(Atlas.svg_source(str(role),"idle")!=Atlas.svg_source(str(role),"move"))
         assert(Atlas.svg_source(str(role),"idle")!=Atlas.svg_source(str(role),"damaged"))
-    assert(drawn_frames==128 and used.size()==128)
+    assert(drawn_frames==144 and used.size()==144)
     assert(Atlas.frame_texture("unknown","idle")==null)
     assert(Atlas.frame_texture("tank","invalid")==null)
 
@@ -66,5 +66,5 @@ func _run() -> void:
     for faction in range(8):
         assert(VisualStyle.faction_color(faction).a > 0.99)
     board.queue_free()
-    print("PASS sprite atlas: 32 roles, 4 nonempty poses, 128 unique regions, Android tint & tactics unchanged")
+    print("PASS sprite atlas: 36 roles, 4 nonempty poses, 144 unique regions, Android tint & tactics unchanged")
     quit(0)

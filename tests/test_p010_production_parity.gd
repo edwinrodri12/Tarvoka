@@ -152,11 +152,11 @@ static func reference_modern(state: Dictionary, knowledge: Dictionary, enemies: 
     var observed_armor := false
     for enemy in enemies:
         observed_air = observed_air or Domains.domain(enemy) == Domains.AIR
-        observed_armor = observed_armor or str(enemy.get("role","")) in ["tank","bulwark","ifv"]
+        observed_armor = observed_armor or str(enemy.get("role","")) in ["tank","ifv","apc"]
     var strategy: Dictionary = SupplyStrategy.assess(knowledge, faction)
     var priorities := {
-        "factory":["scout","assault","engineer","line","logistics"],
-        "armor_plant":["piercer","tank","bulwark","ifv","apc"],
+        "factory":["line","infantry_commando","engineer","infantry_sniper","bulwark","infantry_medic","infantry_logistic"],
+        "armor_plant":["tank","ifv","apc","logistics"],
         "artillery_depot":["mobile_aa","spg","sam","artillery","mlrs","ew"],
         "drone_center":["uav_recon","fpv","loitering"],
         "airbase":["attack_heli","fighter","ucav","bomber","transport_heli"],
@@ -164,15 +164,18 @@ static func reference_modern(state: Dictionary, knowledge: Dictionary, enemies: 
     }
     # Use known logistical demand, not hidden enemy state, when deciding
     # whether to invest in the first supply truck.
+    var sites: Array = knowledge["economy"]["sites"]
     if bool(strategy.get("need_truck", false)):
-        priorities["factory"] = ["logistics","scout","assault","engineer","line"]
+        priorities["armor_plant"] = ["logistics","tank","ifv","apc"]
+        # The truck comes before any other purchase of the turn.
+        sites = sites.filter(func(site): return site["kind"] == "armor_plant")+sites.filter(func(site): return site["kind"] != "armor_plant")
     if observed_air:
         priorities["artillery_depot"] = ["mobile_aa","sam","spg","artillery","mlrs","ew"]
         priorities["airbase"] = ["fighter","attack_heli","ucav","bomber","transport_heli"]
     if observed_armor:
-        priorities["armor_plant"] = ["piercer","tank","ifv","bulwark","apc"]
+        priorities["factory"] = ["infantry_commando","line","engineer","infantry_sniper","bulwark","infantry_medic","infantry_logistic"]
         priorities["drone_center"] = ["fpv","loitering","uav_recon"]
-    for site in knowledge["economy"]["sites"]:
+    for site in sites:
         if int(site.get("owner",-1)) != faction:
             continue
         var kind: String = str(site["kind"])
@@ -180,7 +183,7 @@ static func reference_modern(state: Dictionary, knowledge: Dictionary, enemies: 
             continue
         var candidates: Array = []
         for role in priorities[kind]:
-            if int(counts.get(role,0)) < 1:
+            if int(counts.get(role,0)) < (3 if role == "line" else 1):
                 candidates.append(role)
         for role in priorities[kind]:
             candidates.append(role)

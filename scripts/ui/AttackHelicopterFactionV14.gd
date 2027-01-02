@@ -45,7 +45,7 @@ static func has_model(model: Node3D) -> bool:
 
 static func _enamel(mesh: MeshInstance3D,color: Color) -> void:
     var old: StandardMaterial3D=mesh.material_override as StandardMaterial3D
-    var coat: StandardMaterial3D=(old.duplicate(true) as StandardMaterial3D
+    var coat: StandardMaterial3D=(old.duplicate() as StandardMaterial3D
         if old!=null else StandardMaterial3D.new())
     coat.albedo_color=color
     coat.metallic=0.29

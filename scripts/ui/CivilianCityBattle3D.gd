@@ -12,6 +12,7 @@ const CELL_MODEL_SCALE := 0.125
 const ART_VERSION := 4
 const TemplateCache=preload("res://scripts/ui/UnitModelTemplateCache.gd")
 const Batcher=preload("res://scripts/ui/StaticMeshBatcher.gd")
+const Finished=preload("res://scripts/ui/FinishedBuilding3D.gd")
 
 static func tier_for_site(state: Dictionary,site: Dictionary) -> int:
     # Explicit visual tiers always win, with no connection to income.
@@ -33,7 +34,7 @@ static func damage_for_site(site: Dictionary) -> int:
 static func faction_for_public_owner(state: Dictionary,public_owner: int) -> int:
     # Never consult the raw owner here. Fog can show an explored city whose
     # current ownership is unknown; the neutral palette MUST be used.
-    if public_owner not in [0,1]:
+    if public_owner not in Identity.SEATS:
         return -1
     var faction: int=Identity.index_for(Identity.key_for(state,public_owner))
     return faction if faction>=0 else -1
@@ -55,15 +56,34 @@ static func build(level: int,faction: int,damage: int,lod: int=2) -> Node3D:
     city.set_meta("actual_3d_meshes",LOD.drawable_count(city))
     return city
 
+# The node of a city with everything that says what it is and no geometry yet,
+# for whoever is going to dress it with its final building: the whole sculpt
+# used to be thrown away, and making the first one of each kind took 0.1 s.
+static func bare(level: int,faction: int,damage: int,lod: int=2) -> Node3D:
+    var city:=Node3D.new()
+    city.name="CiudadCivilRealV4"
+    city.scale=Vector3.ONE*CELL_MODEL_SCALE
+    for mark in ["visual_city_v1","visual_only","no_gameplay_changes","not_headquarters","not_buildable","game_visual_only"]:
+        city.set_meta(mark,true)
+    city.set_meta("city_kind","civilian_income")
+    city.set_meta("visual_level",level)
+    city.set_meta("visual_tier",level)
+    city.set_meta("visual_faction",faction)
+    city.set_meta("visual_damage_stage",damage)
+    city.set_meta("visual_damage",damage)
+    city.set_meta("city_lod",lod)
+    city.set_meta("approved_art_version",ART_VERSION)
+    return city
+
 static func build_site(state: Dictionary,site: Dictionary,
-        public_owner: int,lod: int=2) -> Node3D:
+        public_owner: int,lod: int=2,to_dress: bool=false) -> Node3D:
     if str(site.get("kind",""))!="city":
         return null
     var tier: int=tier_for_site(state,site)
     var damage: int=damage_for_site(site)
     var faction: int=faction_for_public_owner(state,public_owner)
     # R1: pure factory of (tier, faction, damage, lod); shared-template instance.
-    var city: Node3D=TemplateCache.cached("site_city|%d|%d|%d|%d" % [tier,faction,damage,lod],
+    var city: Node3D=bare(tier,faction,damage,lod) if to_dress and Finished.ready("city",tier,faction,damage) else TemplateCache.cached("site_city|%d|%d|%d|%d" % [tier,faction,damage,lod],
         func() -> Node3D: return _batched(build(tier,faction,damage,lod)))
     if city!=null:
         city.set_meta("site_kind","city")

@@ -8,6 +8,29 @@ const Rules = preload("res://scripts/core/Rules.gd")
 const Turns = preload("res://scripts/core/Turns.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
+const Commands = preload("res://scripts/core/MatchCommands.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+
+# 0 about to be lost, 1 damaged, 2 well. The lightest drones leave the workshop
+# with two or three points: a unit with all its life is never a warning.
+static func wounds(unit: Dictionary) -> int:
+    var hp: int = int(unit.get("hp",0))
+    var role: String = str(unit.get("role",""))
+    var profile: Dictionary = Roles.PROFILES[role] if Roles.PROFILES.has(role) else Roles.Arsenal.profile(role)
+    if hp > 5 or (not profile.is_empty() and hp >= int(profile.get("hp",0))):
+        return 2
+    return 0 if hp <= 3 else 1
+
+static func critical(unit: Dictionary, supply: String) -> bool:
+    return wounds(unit) == 0 or supply.contains("AGOTADA") or supply.contains("SIN COMBUSTIBLE")
+
+# The number on the flag of the full screen: own units about to be lost, or
+# without ammunition or fuel. The panel behind the flag lists them.
+static func in_need(state: Dictionary, viewer: int) -> int:
+    var count := 0
+    for unit in public_friendly_rows(state,viewer):
+        count += int(critical(unit,Logistics.alert(unit)))
+    return count
 
 static func _compare(a: Dictionary, b: Dictionary) -> bool:
     if int(a["priority"]) != int(b["priority"]):
@@ -43,8 +66,11 @@ static func public_friendly_rows(state: Dictionary, viewer: int) -> Array[Dictio
     var rows: Array[Dictionary] = []
     if viewer not in [0,1]:
         return rows
+    # Allied commands look after their own armies.
+    var economy: Variant = state.get("economy")
+    var command: int = Commands.in_hand(economy,viewer)
     for unit in confirmed_living_rows(state):
-        if unit["faction"] == viewer:
+        if unit["faction"] == viewer and Commands.same(economy,unit,command):
             rows.append(unit)
     return rows
 
@@ -66,10 +92,9 @@ static func queues(state: Dictionary, viewer: int = 0, vs_ai: bool = false) -> D
         # when a persisted flag has an explicitly invalid type.
         if may_order and unit.get("moved",false) is bool and unit.get("acted") is bool and Turns.can_act(unit,viewer):
             available.append({"id":id,"pos":pos,"priority":0})
-        var hp: int = int(unit.get("hp",0))
         var supply: String = Logistics.alert(unit)
-        if hp <= 5 or not supply.is_empty():
-            var severity := 0 if hp <= 3 or supply.contains("AGOTADA") or supply.contains("SIN COMBUSTIBLE") else 1
+        if wounds(unit) < 2 or not supply.is_empty():
+            var severity := 0 if critical(unit,supply) else 1
             needs_attention.append({"id":id,"pos":pos,"priority":severity})
     available.sort_custom(_compare)
     needs_attention.sort_custom(_compare)

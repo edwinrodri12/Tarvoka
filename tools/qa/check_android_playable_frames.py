@@ -99,6 +99,10 @@ def await_surface(directory, stage, expected_pid, capture, current_pid,
             if elapsed >= timeout:
                 break
             sleep(min(interval, max(0, timeout - (monotonic() - start))))
+        # The captures stay in the artifact; the log alone must tell black
+        # from splash or a foreign window.
+        for row in records[-3:]:
+            print("Rejected surface:", json.dumps(row, sort_keys=True))
         raise ValueError("Surface did not become ready within bound: " + stage)
     finally:
         trace.write_text(json.dumps({"stage": stage, "expected_pid": str(expected_pid),

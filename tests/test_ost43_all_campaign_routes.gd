@@ -1,4 +1,8 @@
 extends SceneTree
+
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
 # Actual production scene transitions in a fresh QA profile. No mission starts,
 # orders, unlocks or checkpoint writes requested by this test.
 const Catalog=preload("res://scripts/audio/SoundtrackCatalog.gd")
@@ -17,6 +21,7 @@ var checks: int=0
 var rows: Array[Dictionary]=[]
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     call_deferred("_run")
 
 func check(ok: bool,label: String) -> void:
