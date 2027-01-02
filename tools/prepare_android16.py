@@ -3,8 +3,10 @@
 
 `project` unpacks the official android_source.zip into android/build, moves it
 to API 36 and, when asked, replaces the ARM64 libraries by the ones rebuilt
-with NDK r28. `preset` writes the export preset of one variant. Both change
-only the checkout they are given, and neither holds a signing key.
+with NDK r28. With --guard-only the Android version stays as Godot ships it and
+only the protection of the return to the game is added. `preset` writes the
+export preset of one variant. Both change only the checkout they are given, and
+neither holds a signing key.
 """
 import argparse
 import json
@@ -92,7 +94,7 @@ def aligned(path):
     return path.read_bytes()
 
 
-def project(root, template, natives):
+def project(root, template, natives, guard_only=False):
     build = root / "android" / "build"
     need(not (root / "android").exists(), "Refusing existing Android project")
     # Everything is read and checked before the first file is written.
@@ -104,9 +106,11 @@ def project(root, template, natives):
                 target = build / i.filename
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(z.read(i))
-    for name, change in (("config.gradle", config), ("gradle/wrapper/gradle-wrapper.properties", wrapper),
-                         ("AndroidManifest.xml", back_manifest), ("src/com/godot/game/GodotApp.java", back_activity),
-                         ("src/com/godot/game/GodotApp.java", surface_activity)):
+    changes = [("src/com/godot/game/GodotApp.java", surface_activity)]
+    if not guard_only:
+        changes += [("config.gradle", config), ("gradle/wrapper/gradle-wrapper.properties", wrapper),
+                    ("AndroidManifest.xml", back_manifest), ("src/com/godot/game/GodotApp.java", back_activity)]
+    for name, change in changes:
         path = build / name
         path.write_text(change(path.read_text(encoding="utf-8")), encoding="utf-8")
     guard = "SurfaceGuard.java"
@@ -114,6 +118,8 @@ def project(root, template, natives):
     (build / "gradlew").chmod(0o755)
     (build / ".gdignore").write_text("")
     (build.parent / ".build_version").write_text("4.3.stable\n")
+    if guard_only:
+        return {"guard_only": True}
     changed = {}
     for kind, native in libraries.items():
         changed[kind] = replace_aar(build / f"libs/{kind}/godot-lib.template_{kind}.aar", native)
@@ -127,6 +133,7 @@ def main():
     p = sub.add_parser("project")
     p.add_argument("--root", type=Path, required=True)
     p.add_argument("--template", type=Path, required=True)
+    p.add_argument("--guard-only", action="store_true")
     p.add_argument("--debug-libraries", type=Path)
     p.add_argument("--release-libraries", type=Path)
     p.add_argument("--out", type=Path, required=True)
@@ -140,7 +147,8 @@ def main():
             args.out.write_text(preset(args.source.read_text(encoding="utf-8"), args.variant), encoding="utf-8")
             return
         natives = {k: v for k, v in (("debug", args.debug_libraries), ("release", args.release_libraries)) if v}
-        args.out.write_text(json.dumps(project(args.root, args.template, natives), indent=2) + "\n", encoding="utf-8")
+        need(not (args.guard_only and natives), "--guard-only keeps the libraries of Godot")
+        args.out.write_text(json.dumps(project(args.root, args.template, natives, args.guard_only), indent=2) + "\n", encoding="utf-8")
     except (OSError, ValueError, zipfile.BadZipFile) as e:
         a.exit(1, "Android 16 preparation failed: " + str(e) + "\n")
 

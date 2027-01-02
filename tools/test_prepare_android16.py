@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """The anchors of prepare_android16.py against the texts of Godot 4.3."""
 from pathlib import Path
+import tempfile
 import unittest
+import zipfile
 
 import prepare_android16 as tool
 
@@ -56,12 +58,27 @@ class Android16(unittest.TestCase):
         self.assertRaises(ValueError, tool.back_activity, java)
 
     def test_return_from_background(self):
-        java = tool.surface_activity(tool.back_activity(ACTIVITY))
+        java = tool.back_activity(tool.surface_activity(ACTIVITY))
         self.assertEqual(java.count("SurfaceGuard.watch(getWindow().getDecorView());"), 1)
         self.assertEqual(java.count("{"), java.count("}"))
         self.assertRaises(ValueError, tool.surface_activity, java)
         guard = (Path(tool.__file__).resolve().parent / "android" / "SurfaceGuard.java").read_text(encoding="utf-8")
         self.assertTrue(guard.startswith("package com.godot.game;"))
+
+    def test_guard_only_keeps_the_android_version(self):
+        files = {"config.gradle": "compileSdk: 34", "AndroidManifest.xml": MANIFEST, "gradlew": "",
+                 "src/com/godot/game/GodotApp.java": ACTIVITY}
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            with zipfile.ZipFile(root / "template.zip", "w") as z:
+                for name, text in files.items():
+                    z.writestr(name, text)
+            self.assertEqual(tool.project(root, root / "template.zip", {}, True), {"guard_only": True})
+            build = root / "android" / "build"
+            changed = [n for n, text in files.items() if (build / n).read_text(encoding="utf-8") != text]
+            self.assertEqual(changed, ["src/com/godot/game/GodotApp.java"])
+            self.assertTrue((build / "src/com/godot/game/SurfaceGuard.java").is_file())
+            self.assertRaises(ValueError, tool.project, root, root / "template.zip", {}, True)
 
 
 if __name__ == "__main__":
