@@ -150,7 +150,7 @@ static func act(state: Dictionary, order: String) -> Dictionary:
 static func progress_text(state: Dictionary) -> String:
     var line: String = "Ronda %d/%d · Puestos %d/2" % [state["turn"],Level.limit(state,LIMIT,CHAPTER),state["ownership"].values().count(0)]
     if state["parley"]:
-        line += "\nRespuesta en %d rondas seguras." % state["waiting"]
+        line += "\nRespuesta en la próxima ronda segura." if state["waiting"] == 1 else "\nRespuesta en %d rondas seguras." % state["waiting"]
     return line
 
 static func completed(state: Dictionary) -> bool:

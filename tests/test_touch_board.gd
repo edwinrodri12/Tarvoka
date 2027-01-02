@@ -266,7 +266,7 @@ func _run() -> void:
     fog_board.state = concealed
     fog_board.finish_turn()
     assert(fog_board.last_enemy_turn_report.begins_with("Turno enemigo finalizado. Inteligencia limitada por niebla."))
-    assert(not fog_board.last_enemy_turn_report.contains("refuerzos"))
+    assert(not fog_board.last_enemy_turn_report.to_lower().contains("refuerzos"))
     fog_board.queue_free()
     # Interruption/recovery: checkpoint at start of AI phase, not after an
     # arbitrary number of actions. Reopening must replay exactly once.

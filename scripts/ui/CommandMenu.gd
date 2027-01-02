@@ -469,7 +469,7 @@ func _army_row(unit: Dictionary, viewer: int) -> void:
     caption.add_theme_constant_override("separation",2)
     body.add_child(caption)
     var name := Label.new()
-    name.text = "%s · %s" % [uid,Roles.label(role)]
+    name.text = Roles.called(unit)
     name.add_theme_color_override("font_color",Chrome.TEXT)
     name.add_theme_font_size_override("font_size",14)
     name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -520,7 +520,7 @@ func _select_army_unit(uid: String) -> void:
     var text_column := VBoxContainer.new()
     text_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     heading.add_child(text_column)
-    _description(text_column,"%s · %s" % [uid,Roles.label(str(selected.get("role","")))])
+    _description(text_column,Roles.called(selected))
     _description(text_column,"Dominio: %s" % _domain_label(str(Domains.domain(selected))))
     # U1: same rule-derived lines as the production list and the dossier.
     var economy_state: Variant = board.state.get("economy")
@@ -1861,7 +1861,7 @@ func _refresh_evolution(commands:VBoxContainer,state:Dictionary,viewer:int)->voi
     for unit in state.units:
         if unit.faction!=viewer or unit.hp<=0 or not Identity.Commands.same(eco,unit,Identity.Commands.in_hand(eco,viewer)):
             continue
-        _heading(army,"%s  ·  %s  (%d,%d)" % [unit.id,Roles.label(unit.role),unit.pos.x+1,unit.pos.y+1])
+        _heading(army,Roles.called(unit))
         _description(army,Evolution.label(unit)+"\nATQ %d   DEF %d   MOV %d" % [unit.attack,unit.defense,unit.move_points])
         var offers:Array=Evolution.offers(state,unit)
         if offers.is_empty() and Evolution.level(unit)<2:

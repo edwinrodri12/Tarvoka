@@ -50,6 +50,16 @@ static func label(role: String) -> String:
         return "Soldado"
     return str(PROFILES[role]["label"]) if PROFILES.has(role) else str(Arsenal.profile(role)["label"])
 
+# How a unit is named to the player. The academy and the lessons call theirs
+# by a letter; the identifiers of a match mean nothing to anybody.
+static func called(unit: Dictionary) -> String:
+    var id: String = str(unit.get("id",""))
+    var name: String = label(str(unit.get("role","")))
+    if id.length() <= 2:
+        return "%s · %s" % [id,name]
+    var pos: Vector2i = unit.get("pos",Vector2i(-1,-1))
+    return "%s (%d,%d)" % [name,pos.x+1,pos.y+1]
+
 static func symbol(role: String) -> String:
     if PROFILES.has(role):
         return str(PROFILES[role]["symbol"])

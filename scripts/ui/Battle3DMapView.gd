@@ -3479,8 +3479,8 @@ func _refresh_ranges() -> void:
     if _selected_hint_unit_id.is_empty():
         _range_text.text = "Toca una unidad aliada para ver sus alcances."
     else:
-        _range_text.text = ("Unidad %s · Azul %d destinos · Naranja %d cobertura potencial · Rojo %d ataques posibles ahora"
-            % [_selected_hint_unit_id,int(counts["moves"]),
+        _range_text.text = ("Azul, destinos: %d · Naranja, cobertura: %d · Rojo, ataques posibles ahora: %d"
+            % [int(counts["moves"]),
                 int(counts["coverage"]),int(counts["attacks"])])
 
 func _toggle_ranges() -> void:

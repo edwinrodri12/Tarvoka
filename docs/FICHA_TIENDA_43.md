@@ -30,7 +30,7 @@ ESCARAMUZA
 • Mapas aleatorios de seis tamaños y nueve paisajes: bosque, nieve, desierto, ciudad, islas…
 • Cuatro niveles de dificultad. El rival juega con tus mismas reglas y no ve a través de la niebla.
 
-MÁS DE 20 UNIDADES
+MÁS DE 30 UNIDADES
 • Infantería, blindados, artillería, drones, aviones y barcos.
 • Antes de atacar ves el daño que harás y el que recibirás.
 • Tus unidades ganan experiencia y evolucionan. Cada facción tiene un líder con su propio poder.
@@ -70,7 +70,7 @@ SKIRMISH
 • Random maps in six sizes and nine landscapes: forest, snow, desert, city, islands…
 • Four difficulty levels. The rival plays by your rules and cannot see through the fog.
 
-MORE THAN 20 UNITS
+MORE THAN 30 UNITS
 • Infantry, armour, artillery, drones, aircraft and ships.
 • Before you attack, you see the damage you will deal and the damage you will take.
 • Your units gain experience and evolve. Each faction has a leader with a power of their own.
@@ -92,8 +92,8 @@ YOUR WAY
 
 | Imagen | Medida | Estado |
 | --- | --- | --- |
-| Icono | 512 × 512 | Falta exportarlo desde el icono del juego |
-| Imagen de cabecera | 1024 × 500 | Falta |
+| Icono | 512 × 512 | [Borrador](tienda/icono_512.png), el emblema del juego |
+| Imagen de cabecera | 1024 × 500 | Borradores en [español](tienda/cabecera_es.png) e [inglés](tienda/cabecera_en.png), con la escena del capítulo 1 |
 | Capturas de teléfono | al menos 1080 px en el lado corto | Falta: hacerlas en el S23 con la versión definitiva |
 
 Ideas para las capturas: una escena de la historia, una batalla grande, la previsión de un ataque, el editor de mapas, los ocho líderes y la preparación de una escaramuza.

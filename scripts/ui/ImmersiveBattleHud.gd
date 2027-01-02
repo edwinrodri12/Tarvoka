@@ -790,7 +790,7 @@ func refresh_from_board() -> void:
                                 target_label=Roles.label(str(enemy.get("role","")))
                                 break
                         order_detail.text="%s · -%d PV" % [target_label,int(forecast["damage"])]
-                        order_detail.tooltip_text="%s (%s) · Respuesta hasta %d PV · Toca la casilla otra vez para atacar." % [order_detail.text,uid,int(forecast["counter_damage"])]
+                        order_detail.tooltip_text="%s · Respuesta hasta %d PV · Toca la casilla otra vez para atacar." % [order_detail.text,int(forecast["counter_damage"])]
                     else:
                         order_detail.text="Daño %d PV · Respuesta hasta %d PV" % [int(forecast["damage"]),int(forecast["counter_damage"])]
             elif kind=="move":

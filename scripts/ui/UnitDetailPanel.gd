@@ -235,9 +235,9 @@ func bind_dossier(data: Dictionary) -> void:
     inspected_id=next_id
     title_label.text=str(data.get("name","Unidad")).to_upper()
     title_label.tooltip_text=title_label.text
-    subtitle_label.text="%s  ·  %s  ·  %s  ·  ID %s" % [
+    subtitle_label.text="%s  ·  %s  ·  %s" % [
         str(data.get("code","")),str(data.get("domain_label","")),
-        str(data.get("faction_name","")),inspected_id]
+        str(data.get("faction_name",""))]
     var role: String = str(data.get("role","line"))
     var tint: Color = data.get("faction_color",Chrome.BLUE)
     if icon.get("role") != role or icon.get("faction_tint") != tint:

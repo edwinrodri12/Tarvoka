@@ -3,7 +3,7 @@ extends Translation
 # capitals, the pattern it was made with, or its longest known pieces.
 const PLACE := "%[+\\-0]*\\d*(?:\\.\\d+)?[sdfcx]|%%"
 # What the game puts between texts that were written apart.
-const JOINTS := "\\s*\\n\\s*|\\s+[·|—/▸→+]\\s+|\\s{2,}|[.:;,!?] +|\\s*\\(|\\)|^[·|✓★✔⚑⚠◈▶✦‹+\\-] *| *[✓★»›]$| / "
+const JOINTS := "\\s*\\n\\s*|\\s+[·|—/▸→+]\\s+|\\s{2,}|[.:;,!?] +|\\s*\\(|\\)|^[·•●|✓★✔⚑⚠◈▶✦‹+\\-] *| *[✓★»›]$| / "
 # A piece is looked for over this many joints at most.
 const REACH := 14
 const KEPT := 6000
@@ -20,7 +20,7 @@ var known := {}
 var missing: Variant = null
 var _places := RegEx.create_from_string(PLACE)
 var _joints := RegEx.create_from_string(JOINTS)
-var _counted := RegEx.create_from_string("^([+\\-|<>≤≥×]?[\\d.,/–%-]* ?)(\\p{L}.*?)((?: [+\\-|<>≤≥×]?[\\d.,/–%+-]+)?(?: [A-Z]\\d?)?)$")
+var _counted := RegEx.create_from_string("^([+\\-|<>≤≥×]?[\\d.,/–%-]* ?)(\\p{L}.*?)((?: [+\\-|<>≤≥×]?[\\d.,/–%+-]+)?(?: [A-Z]\\d{0,3})?)$")
 var _words := RegEx.create_from_string("\\p{L}{3,}")
 var _target_places := RegEx.create_from_string(PLACE+"|\\{\\d\\}")
 

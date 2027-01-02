@@ -523,7 +523,7 @@ func _refresh() -> void:
                 instruction.text = "Selecciona E (guerra electrónica, col. 8, fila 4) y pulsa ESCUCHAR. El apoyo funciona hasta dos casillas y consume una carga. Disponibles: %d." % charges
                 special.text = "ESCUCHAR"
             elif int(electronic_state["turn"]) == 1:
-                instruction.text = "Contrato recuperado. Quedan %d cargas y la acción se ha gastado. Cierra la ronda para volver a usar el vehículo de interferencia." % charges
+                instruction.text = "Contrato recuperado. Cargas restantes: %d. La acción se ha gastado. Cierra la ronda para volver a usar el vehículo de interferencia." % charges
                 special.text = "CERRAR RONDA"
             else:
                 instruction.text = "Selecciona E de nuevo y pulsa INTERFERIR. La estación no avisará durante la próxima respuesta. Disponibles: %d." % charges

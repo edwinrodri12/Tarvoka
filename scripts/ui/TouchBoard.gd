@@ -1688,7 +1688,7 @@ func prepare_camp_order(cell:Vector2i) -> bool:
     if intent["kind"]=="deploy_camp":
         message="Construir campamento %s: -%d créditos. Confirma la orden." % [intent["target_id"],int(details["cost"])]
     else:
-        message="Atacar campamento %s: -%d PV estructurales. Confirma la orden." % [intent["target_id"],int(details["damage"])]
+        message="Atacar el campamento: -%d PV estructurales. Confirma la orden." % int(details["damage"])
     queue_redraw()
     return true
 
@@ -2360,7 +2360,7 @@ func tap_tactical_cell(cell: Vector2i) -> void:
             message = "Esta unidad ya terminó sus acciones."
         else:
             selected_id = tapped_id
-            message = "Unidad " + selected_id + " seleccionada."
+            message = "Unidad seleccionada: %s." % Roles.called(target)
     elif not target.is_empty() and int(target.get("faction",-1)) != int(state["faction"]):
         if not contextual_camp_intent().is_empty():
             # A visible structure can be targetable even if its occupant is not.
@@ -2682,15 +2682,15 @@ func _complete_ai_turn() -> void:
     var attacks: int = int(_ai_counts["attack"])
     var produced: int = int(_ai_counts["produce"])
     var resupplied: int = int(_ai_counts["resupply"])
-    last_enemy_turn_report = "Turno enemigo: %d movimientos, %d ataques." % [movements, attacks]
+    last_enemy_turn_report = "Turno enemigo: movimientos %d, ataques %d." % [movements, attacks]
     if state.has("economy"):
-        last_enemy_turn_report += " %d refuerzos producidos." % produced
+        last_enemy_turn_report += " Refuerzos producidos: %d." % produced
     if resupplied > 0:
-        last_enemy_turn_report += " %d reabastecimientos." % resupplied
+        last_enemy_turn_report += " Reabastecimientos: %d." % resupplied
     var camps_built:int=int(_ai_counts.get("deploy_camp",0))
     var camps_attacked:int=int(_ai_counts.get("attack_camp",0))
     if camps_built+camps_attacked>0:
-        last_enemy_turn_report+=" %d campamentos construidos, %d atacados." % [camps_built,camps_attacked]
+        last_enemy_turn_report+=" Campamentos: %d construidos, %d atacados." % [camps_built,camps_attacked]
     if movements + attacks + produced + resupplied + camps_built + camps_attacked == 0:
         last_enemy_turn_report = "Turno enemigo: sin acciones disponibles."
     if Visibility.enabled(state):

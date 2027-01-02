@@ -96,7 +96,7 @@ static func camp_attack_readout(intent:Dictionary)->String:
     var detail:Dictionary=intent["details"]
     if not detail.get("valid",false):
         return ""
-    return "%s · %d→%d PV%s" % [intent["target_id"],
+    return "Campamento · %d→%d PV%s" % [
         int(detail["remaining_hp"])+int(detail["damage"]),int(detail["remaining_hp"]),
         " · destrucción" if detail["destroyed"] else ""]
 

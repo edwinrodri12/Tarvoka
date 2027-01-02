@@ -2169,8 +2169,8 @@ func _process(_delta: float) -> void:
         var conditions: String = (
             "Movilidad normal" if climate == Weather.CLEAR else
                 ("Barro: ruedas fuera de carretera" if climate == Weather.RAIN else "Nieve: suelo difícil y hielo"))
-        var ahead: String = " · Pronóstico: %s en %d turnos" % [
-            Weather.label(str(forecast["next"])),int(forecast["remaining"])] if bool(forecast["dynamic"]) else " · Clima fijo"
+        var ahead: String = " · Pronóstico: %s en %s" % [
+            Weather.label(str(forecast["next"])),"1 turno" if int(forecast["remaining"]) == 1 else "%d turnos" % int(forecast["remaining"])] if bool(forecast["dynamic"]) else " · Clima fijo"
         _update_text(weather_status,"CLIMA · %s · %s%s" % [
             Weather.label(climate),conditions,ahead])
         _update_text(compact_weather,"CLIMA: %s%s" % [
@@ -2658,8 +2658,8 @@ func _navigate_unit(mode: String) -> void:
     board.inspected_enemy_id = ""
     board.selected_id = uid
     board.inspected_cell = pos
-    board.message = "Unidad %s · %d/%d · %s. Sin órdenes ejecutadas." % [
-        uid,int(candidate["index"]),int(candidate["total"]),
+    board.message = "%s · %d/%d · %s. Sin órdenes ejecutadas." % [
+        Roles.called(candidate),int(candidate["index"]),int(candidate["total"]),
         "atención" if mode == "attention" else "disponible"]
     board.queue_redraw()
 
@@ -3016,7 +3016,7 @@ func _refresh_camp_controls() -> void:
         var construction:bool=intent["kind"]=="deploy_camp"
         button.text="Construir camp." if construction else "Atacar camp."
         var detail:Dictionary=intent["details"]
-        button.tooltip_text=("%s · %d créditos" % [intent["target_id"],int(detail["cost"])]) if construction else ("%s · -%d PV" % [intent["target_id"],int(detail["damage"])])
+        button.tooltip_text=("%s · %d créditos" % [intent["target_id"],int(detail["cost"])]) if construction else ("Campamento · -%d PV" % int(detail["damage"]))
 
 func _prepare_contextual_camp() -> void:
     if board==null or not board.prepare_contextual_camp():

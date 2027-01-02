@@ -19,7 +19,7 @@ Qué falta para poder vender el juego. Parte de la rama `claude/f1-f2-fog-mobili
 | Juego por internet | 10 % | Servidor, cuentas, coste y privacidad; necesita decisión |
 | Unidades, edificios y biomas | 95 % | Revisión visual final en el S23 |
 | Interfaz y accesibilidad | 93 % | Lector de pantalla. La bandera ya avisa de las unidades en peligro a pantalla completa. Los tres tamaños de texto ya funcionan en todas las pantallas |
-| Idiomas | 95 % | Español e inglés: 3.965 textos y una prueba que avisa si falta alguno. Conviene que lo repase un lector nativo |
+| Idiomas | 95 % | Español e inglés: 4.017 textos y una prueba que avisa si falta alguno. Conviene que lo repase un lector nativo |
 | Música y efectos | 90 % | Música nueva de Codex incorporada (Pulso táctico, 43 pistas). Falta que Edwin la escuche y la apruebe, y confirmar los derechos de las tomas generadas con Sound |
 | Rendimiento y memoria | 90 % | Medir en el S23; tamaño del APK (133 MB). En ordenador no hay pausas al mover, disparar ni ver una unidad por primera vez, y la memoria no crece tras 30 rondas y 16 aperturas |
 | Guardado | 97 % | Probar en teléfonos reales la copia de uno a otro. Ya hay una ranura automática, cinco a mano y copia del progreso |
@@ -109,7 +109,7 @@ Esta revisión no es asesoría legal. Antes de vender conviene que la vea un pro
 | Versión | Sigue en 0.1.0, código 1 |
 | Política de privacidad, seguridad de los datos y edad | Borradores en [FICHA_TIENDA_43.md](FICHA_TIENDA_43.md). El juego no recoge datos, pero pide el permiso de internet para el Wi-Fi |
 | Prueba cerrada | Las cuentas personales nuevas necesitan 12 probadores durante 14 días |
-| Ficha | Textos en español e inglés en [FICHA_TIENDA_43.md](FICHA_TIENDA_43.md). Faltan las capturas y la imagen de cabecera |
+| Ficha | Textos en español e inglés en [FICHA_TIENDA_43.md](FICHA_TIENDA_43.md). Hay borradores del icono y de la cabecera; faltan las capturas |
 
 No ha hecho falta cambiar de motor. El APK normal que se entrega para probar sigue siendo el de siempre; el de Android 16 se instala aparte, al lado.
 

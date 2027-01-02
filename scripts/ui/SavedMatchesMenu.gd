@@ -324,8 +324,8 @@ static func describe_state(state: Dictionary) -> String:
     if state.has("ai_level"):
         facts.append("rival "+Difficulty.title(state["ai_level"]))
     var winner: int = int(state.get("winner",-1))
-    return "%s contra %s\n%s\n%d unidades propias activas · %s" % [Identity.name_for(state,0),Identity.name_for(state,1),
-        " · ".join(facts),alive,
+    return "%s contra %s\n%s\n%s · %s" % [Identity.name_for(state,0),Identity.name_for(state,1),
+        " · ".join(facts),"1 unidad propia activa" if alive == 1 else "%d unidades propias activas" % alive,
         "terminada, ganó %s" % Identity.name_for(state,winner) if winner in [0,1] else "turno de %s" % Identity.name_for(state,int(state.get("faction",0)))]
 
 static func _teams(economy: Variant) -> String:

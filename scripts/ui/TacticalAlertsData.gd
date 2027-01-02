@@ -94,8 +94,7 @@ static func _build(state: Dictionary, viewer: int, vs_ai: bool, context: Variant
     for unit in friendly:
         var pos: Vector2i = unit["pos"]
         var uid: String = unit["id"]
-        var role: String = str(unit.get("role",""))
-        var title: String = "%s · %s" % [uid,Roles.label(role)]
+        var title: String = Roles.called(unit)
         var supply: String = Logistics.alert(unit)
         var hp: int = int(unit.get("hp",0))
         var wounds: int = Navigation.wounds(unit)

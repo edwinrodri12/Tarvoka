@@ -77,7 +77,7 @@ func _run() -> void:
     board.state = Session.start(defeat_units, terrain)
     board.finish_turn()
     assert(int(board.state["winner"]) == 1)
-    assert(board.last_enemy_turn_report.contains("1 ataques"))
+    assert(board.last_enemy_turn_report.contains("ataques 1."))
     screen._process(0.0)
     assert(banner.visible and title.text == "DERROTA")
     assert(result_style.bg_color.r > result_style.bg_color.g)
