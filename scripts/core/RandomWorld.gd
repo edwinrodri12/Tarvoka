@@ -174,12 +174,16 @@ static func _draw(seed: int, attempt: int, dims: Vector2i, biome: String, anchor
 		map.append(row)
 	var home := Vector2i(spine,rows[0])
 	var usable := false
-	if edition > 2:
+	# Edition 3 kept the wide roads when the water that came back drowned a post
+	# or cut the map. Since 4 the posts stay dry and, if that is not enough, so
+	# does every cell the road leaves.
+	for dry_land in ([false] if edition == 3 else ([false,true] if edition > 3 else [])):
 		var thin: Array = map.duplicate(true)
-		_narrow(thin,ground,dims,turned,home)
+		_narrow(thin,ground,dims,turned,home,anchors if edition > 3 else [],dry_land)
 		usable = _settle(thin,spine,rows[0],dims,turned) and anchors.all(func(cell): return thin[cell.y][cell.x] != "water" and thin[cell.y][cell.x] != "mountain")
 		if usable:
 			map = thin
+			break
 	if not usable and not _settle(map,spine,rows[0],dims,turned):
 		return []
 	if edition > 3 and not _loose(map,home,dims,turned).is_empty():
@@ -189,6 +193,7 @@ static func _draw(seed: int, attempt: int, dims: Vector2i, biome: String, anchor
 			if not whole.is_empty():
 				return whole
 		_join(map,home,dims,turned)
+		_narrow(map,ground,dims,turned,home,[],true)
 	return map
 
 # Pieces of road that do not belong to the network of either home.
@@ -263,7 +268,7 @@ static func _link(map: Array, piece: Array[Vector2i], dims: Vector2i) -> Array[V
 
 # Ways that run side by side become a single one, and the cells left over get
 # back the ground they had. Always both of a pair, so the map stays even.
-static func _narrow(map: Array, ground: Array, dims: Vector2i, turned: bool, home: Vector2i) -> void:
+static func _narrow(map: Array, ground: Array, dims: Vector2i, turned: bool, home: Vector2i, posts: Array = [], dry_land := false) -> void:
 	var half: int = int(dims.x/2)
 	var wide: Array[Vector2i] = []
 	for y in range(dims.y):
@@ -290,7 +295,9 @@ static func _narrow(map: Array, ground: Array, dims: Vector2i, turned: bool, hom
 		if map[cell.y][cell.x] == "plain":
 			var kind: String = ground[cell.y][cell.x]
 			var twin := Vector2i(dims.x-1-cell.x,dims.y-1-cell.y if turned else cell.y)
-			map[cell.y][cell.x] = "plain" if kind == "road" else kind
+			if kind == "road" or (kind in ["water","mountain"] and (dry_land or cell in posts or twin in posts)):
+				kind = "plain"
+			map[cell.y][cell.x] = kind
 			map[twin.y][twin.x] = map[cell.y][cell.x]
 
 static func _is_road(map: Array, x: int, y: int, dims: Vector2i) -> bool:

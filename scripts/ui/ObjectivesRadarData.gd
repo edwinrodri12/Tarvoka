@@ -36,7 +36,7 @@ static func _build(state: Dictionary, viewer: int, context: Variant) -> Dictiona
     if funds is Array and funds.size() == 2 and funds[viewer] is int and funds[viewer] >= 0:
         credits = str(funds[viewer])
     var friendly: Array[Dictionary] = context["friendly"] if context is Dictionary else Navigation.public_friendly_rows(state,viewer)
-    data["summary"] = "%s unidades · %s créditos" % [friendly.size(),credits]
+    data["summary"] = "Unidades: %d · Créditos: %s" % [friendly.size(),credits]
     if state.get("control") is Dictionary:
         var control: Dictionary = state["control"]
         var scores: Variant = control.get("scores")
@@ -52,6 +52,7 @@ static func _build(state: Dictionary, viewer: int, context: Variant) -> Dictiona
             data["details"] = "Termina el turno con una unidad terrestre sobre un relé para capturarlo. Cada relé propio suma 1 punto %s." % timing
             if control.get("fair_round") == true:
                 data["details"] += " En caso de empate, la partida continúa."
+            data["details"] += " También ganas si el rival se queda sin unidades."
         else:
             data["objective"] = "Control de relés"
             data["details"] = "Asegura los objetivos del mapa."

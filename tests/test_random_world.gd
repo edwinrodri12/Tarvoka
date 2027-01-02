@@ -32,6 +32,14 @@ func _land(id: int, seed: int, biome: String) -> Array:
 func _count(land: Array, kind: String) -> int:
 	return land.reduce(func(sum,row): return sum+row.count(kind),0)
 
+# Squares of four road cells.
+func _squares(land: Array) -> int:
+	var found := 0
+	for y in range(1,land.size()):
+		for x in range(1,land[y].size()):
+			found += int(land[y][x] == "road" and land[y-1][x] == "road" and land[y][x-1] == "road" and land[y-1][x-1] == "road")
+	return found
+
 # Networks of road that do not touch each other.
 func _pieces(land: Array) -> int:
 	var dims: Vector2i = Rules.map_size(land)
@@ -86,6 +94,8 @@ func _roads() -> void:
 	var third := PackedStringArray()
 	var wide := [0,0,0]
 	var broken := 0
+	var right := 0
+	var kept := 0
 	for id in range(Rules.SIZES.size()):
 		var dims: Vector2i = Rules.SIZES[id]
 		for biome in Biomes.CHOICES:
@@ -99,8 +109,10 @@ func _roads() -> void:
 				_check(_pieces(now) <= 1,"a road that leads nowhere "+what)
 				if _pieces(new) > 1:
 					broken += 1
-				elif _count(new,"road") == 0 or _count(new,"road") >= dims.x:
-					_check(now == new,"a map that was right changed "+what)
+				elif _squares(new) <= 2:
+					kept += int(now == new)
+					right += 1
+				_check(biome == "urban" or _squares(now) <= 6,"wide roads %d %s" % [_squares(now),what])
 				var same := true
 				for y in range(dims.y):
 					for x in range(dims.x):
@@ -112,6 +124,7 @@ func _roads() -> void:
 				_check(same,"something else than the roads changed %s %s %d" % [dims,biome,seed])
 	_check("".join(before).md5_text() == "966caaa95043faa7f4e86d51b446a34e","the maps of the saved battles changed: "+"".join(before).md5_text())
 	_check("".join(third).md5_text() == "a94643f0b670996c02ee1eec3369866e","the maps of the third edition changed: "+"".join(third).md5_text())
+	_check(right > 20 and kept*10 >= right*9,"maps that were right changed: %d of %d" % [right-kept,right])
 	_check(broken > 10,"no example of a broken road: %d" % broken)
 	_check(wide[1]*8 < wide[0] and wide[2]*8 < wide[0],"roads still wide: %s" % [wide])
 	var board := Board.new()

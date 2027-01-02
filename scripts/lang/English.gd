@@ -4022,4 +4022,6 @@ static func texts() -> Dictionary:
 		"%d/%d EXP %s": "%d/%d XP %s",
 		"Unidades: %d · Edificios: %d": "Units: %d · Buildings: %d",
 		"Unidades retiradas de los mandos que ya no juegan: %d.": "Units removed from the commands that no longer play: %d.",
+		"Unidades: %d · Créditos: %s": "Units: %d · Credits: %s",
+		" También ganas si el rival se queda sin unidades.": " You also win if the rival runs out of units.",
 	}
