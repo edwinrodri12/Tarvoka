@@ -70,7 +70,16 @@ launch() {
     fi
     sleep 2
   done
-  test "$passed" -eq 1
+  if test "$passed" -ne 1; then
+    # Still a failure: this only leaves the reason in the log of the job.
+    {
+      echo "No answer from $stage after 180 s"
+      echo "process: $(adb shell pidof "$PKG" || true)"
+      adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true
+      grep -Ei "godot|AndroidRuntime|FATAL|ANR in|lowmemorykiller|$PKG" "$OUT/$stage-logcat.txt" | tail -n 60 || true
+    } >&2
+    return 1
+  fi
   if grep -Ei 'FATAL EXCEPTION|SCRIPT ERROR:|Parse Error:|Assertion failed|UPDATE_ANDROID_QA_CHECK:' "$OUT/$stage-logcat.txt"; then
     return 1
   fi

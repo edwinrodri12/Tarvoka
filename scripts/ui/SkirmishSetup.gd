@@ -575,6 +575,7 @@ func quick_choices(factions: Dictionary) -> void:
     size_lock.set_pressed_no_signal(true)
     _generate_map()
     size_lock.set_pressed_no_signal(false)
+    rounds_picker.select(ROUNDS.find(25)) # Two dug-in armies could go on for ever.
 
 func select_army(id: int) -> void:
     roster_picker.select(maxi(0,roster_picker.get_item_index(id)))

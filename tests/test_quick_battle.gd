@@ -58,6 +58,7 @@ func _run() -> void:
 	_check(main.board.modern_roster and state.has("economy"),"with its whole army and buildings")
 	_check(state["economy"]["sites"].size() >= 8,"buildings to take")
 	_check(Vector2i(state["terrain"][0].size(),state["terrain"].size()) == Vector2i(16,12),"not too big for a quick one")
+	_check(state.get("round_limit") == 25,"and with an end in sight")
 	_check(main.board.ai_enabled and state["winner"] == -1 and state["faction"] == 0,"the player begins")
 	main._show_home_menu()
 	_check(main.home_menu.battle_waiting and button.text == "CONTINUAR OPERACIÓN","now there is one to continue")
