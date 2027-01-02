@@ -169,7 +169,7 @@ jobs:
           test -s "$TARVOKA_PENDING_REFERENCE"
           python3 -c 'import sys; from pathlib import Path; sys.path.insert(0,"tools/qa"); import android_pending_order_trial as qa; qa.load_reference(Path(sys.argv[1]))' "$TARVOKA_PENDING_REFERENCE"
           APK=build/TARVOKA-playable-emulator-qa.apk
-          python3 tools/prepare_android16.py project --guard-only --root . --template "$HOME/.local/share/godot/export_templates/4.3.stable/android_source.zip" --out artifacts/android_playable/android-project.json
+          python3 tools/prepare_android16.py project --guard-only --root . --template "$HOME/.local/share/godot/export_templates/4.3.stable/android_source.zip" --out /tmp/android-project.json
           timeout 1200s "$ENGINE" --headless --path . --export-debug Android "$APK" 2>&1 | tee artifacts/android_playable/export.log
           if grep -E 'ERROR:|BUILD FAILED|Assertion failed|Parse Error:' artifacts/android_playable/export.log; then exit 1; fi
           sha256sum --check artifacts/android_playable/main-source.sha256

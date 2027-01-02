@@ -124,6 +124,7 @@ jobs:
           timeout 420s "$GODOT" --headless --editor --path . --import --quit 2>&1 | tee /tmp/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/import.log; then exit 1; fi
           mkdir -p build/android16
+          touch build/.gdignore  # The receipts do not go inside the game.
           cp export_presets.cfg /tmp/original-presets.cfg
       - uses: actions/download-artifact@v4
         with:

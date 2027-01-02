@@ -167,7 +167,7 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/tarvoka-android-import.log; then exit 1; fi
           # Built with the official Android project plus SurfaceGuard.java, which
           # keeps the game from coming back black from the background.
-          python3 tools/prepare_android16.py project --guard-only --root . --template "$HOME/.local/share/godot/export_templates/4.3.stable/android_source.zip" --out build/android-project.json
+          python3 tools/prepare_android16.py project --guard-only --root . --template "$HOME/.local/share/godot/export_templates/4.3.stable/android_source.zip" --out /tmp/android-project.json
           sed -i "s/^gradle_build\/use_gradle_build=false/gradle_build\/use_gradle_build=true/" export_presets.cfg
           grep -q "^gradle_build/use_gradle_build=true" export_presets.cfg
           timeout 1200s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --export-debug Android build/TARVOKA-debug.apk 2>&1 | tee /tmp/tarvoka-android-export.log
