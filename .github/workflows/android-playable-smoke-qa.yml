@@ -437,7 +437,7 @@ jobs:
           ram-size: 3072M
           heap-size: 512M
           disk-size: 4096M
-          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: python3 tools/qa/android_pending_order_trial.py lifecycle-input/TARVOKA-playable-emulator-qa.apk lifecycle-input/pending-reference.json artifacts/pending_orders/android
       - uses: actions/upload-artifact@v4
