@@ -92,6 +92,20 @@ func _shapes_are_sound() -> void:
 			for spot in line:
 				_check(Geometry2D.is_point_in_polygon(spot*0.999,Roads.outline(open,0,Roads.WIDTH)),"a line stays on the road")
 	_check(Roads.dashes(3,1).is_empty(),"no lines on a square")
+	# The paint of a wide place: on its asphalt, and only where it is wide.
+	for open in range(16):
+		_check(Roads.yard(open,0).is_empty(),"a narrow road has no yard")
+		for square in range(1,16):
+			if range(4).any(func(k): return square & 1 << k and not (open & 1 << k and open & 1 << (k+1)%4)):
+				continue
+			var asphalt := Roads.outline(open,square,Roads.WIDTH)
+			for line in Roads.yard(open,square):
+				for spot: Vector2 in [line[0],line[1]]:
+					_check(Geometry2D.is_point_in_polygon(spot*0.999,asphalt),"paint inside the yard %d %d" % [open,square])
+				_check((line[0].x-line[0].y)*(line[1].x-line[1].y) > -0.0001 and (line[0].x+line[0].y)*(line[1].x+line[1].y) > -0.0001,"paint bends where the ground does")
+	# An avenue, two tiles wide, has its dashes in the middle and a line on its edge.
+	var half := Roads.yard(7,3)
+	_check(half.filter(func(line): return line.size() == 3 and is_equal_approx(line[2],0.02)).size() == 3 and half.size() > 3,"an avenue is painted")
 
 func _neighbours_meet() -> void:
 	var random := RandomNumberGenerator.new()

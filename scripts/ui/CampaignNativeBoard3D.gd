@@ -17,6 +17,7 @@ const GraphicsPrefs = preload("res://scripts/ui/GraphicsPreferences.gd")
 const Pace = preload("res://scripts/ui/FramePace.gd")
 const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
 const MissionProps = preload("res://scripts/ui/CampaignPublicProps3D.gd")
+const Landmarks = preload("res://scripts/ui/MissionLandmarks3D.gd")
 const NativeFramebuffer = preload("res://scripts/ui/NativeFramebuffer3D.gd")
 const FullBoard = preload("res://scripts/ui/FullBoardCamera.gd")
 const UnitStatus = preload("res://scripts/ui/UnitStatusOverlay3D.gd")
@@ -55,6 +56,8 @@ var _battery_saver := false
 var _night := false
 var _overlay_key: Array = []
 var _marked: Dictionary = {}
+var landmarks: Node3D # What stands on the places that the mission names.
+var _landmark_key: Array = []
 var _pressed := false
 var _dragged := false
 var _press := Vector2.ZERO
@@ -467,7 +470,23 @@ func _draw_annotations(selected: String, pending: Vector2i, moves: Dictionary, a
         if str(unit.get("id","")) == selected and int(unit.get("faction",-1)) == 0 and int(unit.get("hp",0)) > 0 and cells.has(unit["pos"]):
             own.append(unit["pos"])
     Ranges.paint(annotations,own,cells,scene,SELECTED,"CampaignSelectedTile")
+    _raise_landmarks()
     _place_objectives()
+
+func _raise_landmarks() -> void:
+    var taken: Array = _prop_key.map(func(item): return item.get("cell"))
+    var known: Array = _marked.keys().filter(func(pos): return cells[pos].get("seen",false) or cells[pos].get("visible",false))
+    var key: Array = [_marked,taken,known,_saved_faction]
+    if is_instance_valid(landmarks) and key == _landmark_key:
+        return
+    _landmark_key = key.duplicate(true)
+    if is_instance_valid(landmarks):
+        landmarks.free()
+    landmarks = Node3D.new()
+    landmarks.name = "LugaresDeLaMision"
+    scene.add_child(landmarks)
+    var colors: Array = [0,1].map(func(seat): return Terrain.FactionIdentity.color_for(_saved_field,seat))
+    Landmarks.build(landmarks,cells,_marked,taken,colors)
 
 func _place_objectives() -> void:
     var places: Array = []
@@ -476,6 +495,8 @@ func _place_objectives() -> void:
     for pos in _marked:
         var ground: Vector3 = scene.transform*(Terrain.world_at(pos)+Vector3.UP*Terrain.model_surface_y(cells,pos))
         places.append({"text":_marked[pos],"at":ground+near*0.18,"middle":ground,"far":ground-near*0.5,"taken":pos in seen})
+    if is_instance_valid(landmarks):
+        Landmarks.place(landmarks,cells,_heading())
     objectives.show_places(places)
 
 # Direction from the map towards the player.

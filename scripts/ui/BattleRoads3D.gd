@@ -126,6 +126,31 @@ static func dashes(open: int, square: int) -> Array:
 				lines.append([-out*DASH,Vector2.ZERO])
 	return lines
 
+# What is painted on a wide place, where there are no lanes to follow: a line
+# along its edge and, between two rows of tiles, the dashes of an avenue. Half
+# of each dash belongs to each row.
+static func yard(open: int, square: int) -> Array:
+	var lines: Array = []
+	if square == 0:
+		return lines
+	var edge := outline(open,square,WIDTH-0.11)
+	for i in range(edge.size()):
+		var a: Vector2 = edge[i]
+		var b: Vector2 = edge[(i+1)%edge.size()]
+		var border := false # It lies on the limit of the tile: the place goes on.
+		for k in range(4):
+			var out := Vector2(OUT[k])
+			border = border or a.dot(out) > HALF-0.001 and b.dot(out) > HALF-0.001
+		if not border and a.distance_to(b) > 0.01:
+			lines.append([a,b,0.03])
+	for k in range(4):
+		if square & 1 << k and square & 1 << (k+3)%4:
+			var out := Vector2(OUT[k])
+			var next := Vector2(OUT[(k+1)%4])
+			for middle in [-HALF*2.0/3.0,0.0,HALF*2.0/3.0]:
+				lines.append([out*(HALF-0.02)+next*(middle-DASH),out*(HALF-0.02)+next*(middle+DASH),0.02])
+	return lines
+
 # The shapes of a road are few and always the same: each one is worked out once
 # and kept, with how much each corner of the ground lifts each of its points.
 static var _kept := {}
@@ -151,8 +176,8 @@ static func _shapes(open: int, square: int) -> Dictionary:
 	var key: int = open | square << 4
 	if not _kept.has(key):
 		var lines: Array = []
-		for line in dashes(open,square):
-			var side: Vector2 = (line[1]-line[0]).normalized().orthogonal()*0.04
+		for line in dashes(open,square)+yard(open,square):
+			var side: Vector2 = (line[1]-line[0]).normalized().orthogonal()*(0.04 if line.size() < 3 else line[2])
 			lines.append(_fan(PackedVector2Array([line[0]+side,line[1]+side,line[1]-side,line[0]-side])))
 		_kept[key] = {"shoulder":_around(outline(open,square,WIDTH+SHOULDER)),
 			"asphalt":_around(outline(open,square,WIDTH)),"deck":_around(outline(open,square,DECK)),"lines":lines}

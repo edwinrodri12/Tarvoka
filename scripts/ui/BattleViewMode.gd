@@ -24,6 +24,8 @@ static var _fps := false
 const SIZES := [1.0,1.15,1.3]
 const SIZE_NAMES := ["NORMAL","GRANDE","MUY GRANDE"]
 static var _size := 0
+# The story tells its beginning once by itself; later, when it is asked for.
+static var _prologue_seen := false
 
 # A test that checks what the player gets calls this before opening the game.
 static var _as_player := false
@@ -46,6 +48,7 @@ static func _load() -> void:
 	_ranges = true
 	_fps = false
 	_size = 0
+	_prologue_seen = false
 	var config := ConfigFile.new()
 	if not FileAccess.file_exists(FILE_PATH) or config.load(FILE_PATH) != OK:
 		return
@@ -59,6 +62,8 @@ static func _load() -> void:
 	_fps = stored if stored is bool else false
 	stored = config.get_value("view","interface_size",0)
 	_size = clampi(stored,0,SIZES.size()-1) if stored is int else 0
+	stored = config.get_value("view","prologue_seen",false)
+	_prologue_seen = stored if stored is bool else false
 
 static func _save() -> bool:
 	var config := ConfigFile.new()
@@ -67,6 +72,7 @@ static func _save() -> bool:
 	config.set_value("view","ranges",_ranges)
 	config.set_value("view","fps",_fps)
 	config.set_value("view","interface_size",_size)
+	config.set_value("view","prologue_seen",_prologue_seen)
 	return config.save(FILE_PATH) == OK
 
 static func full_screen() -> bool:
@@ -103,6 +109,15 @@ static func fps() -> bool:
 static func set_fps(enabled: bool) -> bool:
 	_load()
 	_fps = enabled
+	return _save()
+
+static func prologue_pending() -> bool:
+	_load()
+	return always_3d() and not _prologue_seen
+
+static func set_prologue_seen() -> bool:
+	_load()
+	_prologue_seen = true
 	return _save()
 
 static func interface_size() -> int:

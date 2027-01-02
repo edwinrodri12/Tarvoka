@@ -13,6 +13,7 @@ const Backdrop = preload("res://scripts/ui/GameUiBackdrop.gd")
 const StoryMap = preload("res://scripts/ui/StoryCampaignMap.gd")
 const Prologue=preload("res://scripts/ui/CampaignPrologue.gd")
 const Finale = preload("res://scripts/ui/CampaignFinale.gd")
+const ViewMode = preload("res://scripts/ui/BattleViewMode.gd")
 const Store = preload("res://scripts/core/CampaignScenarioStore.gd")
 const MissionBriefing = preload("res://scripts/ui/StoryMissionBriefing.gd")
 const Access = preload("res://scripts/core/CampaignAccess.gd")
@@ -101,6 +102,7 @@ var _page_title: Label
 var _mission_briefing: Control
 var _prologue: Prologue
 var _prologue_button: Button
+var _mission_after := false # The prologue came before the first mission.
 var _finale: Finale # Once the campaign is over, it can be seen again.
 var _chapter_content: MarginContainer
 
@@ -476,6 +478,10 @@ func _set_official_character(portrait: TextureRect, crest: TextureRect,
     name.text = str(Style.FACTIONS[index]["name"]).to_upper()
 
 func _launch_selected() -> void:
+    # Whoever begins the story is told once how it all started.
+    if selected_chapter == 1 and _selected_status != "completed" and ViewMode.prologue_pending():
+        open_prologue(true)
+        return
     # C02–C13 present their own read-only preflight and explicit begin button.
     if selected_chapter == 2 and Access.can_start_c02():
         play_chapter_requested.emit(2)
@@ -547,11 +553,15 @@ func _briefing_deploy(chapter: int) -> void:
     play_chapter_requested.emit(chapter)
 
 # Optional intro is accessible on replay; opening it never starts a chapter.
-func open_prologue() -> void:
+func open_prologue(mission_after: bool = false) -> void:
     if not is_visible_in_tree() or _prologue==null or _prologue.visible or _mission_briefing.visible:
         return
     _chapter_content.hide()
+    _mission_after = mission_after
+    _prologue.way_out = "A LA MISIÓN" if mission_after else "VOLVER AL MAPA"
     _prologue.open()
+    if ViewMode.prologue_pending():
+        ViewMode.set_prologue_seen()
     prologue_visibility_changed.emit()
 
 func prologue_is_open() -> bool:
@@ -584,6 +594,10 @@ func finale_is_open() -> bool:
 func _close_prologue() -> void:
     _chapter_content.show()
     prologue_visibility_changed.emit()
+    var onwards := _mission_after and is_visible_in_tree()
+    _mission_after = false
+    if onwards:
+        _launch_selected()
 
 func _prologue_parent_visibility() -> void:
     if is_visible_in_tree() and _resume_on_show:

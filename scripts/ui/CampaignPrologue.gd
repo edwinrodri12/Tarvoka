@@ -4,6 +4,8 @@ extends PanelContainer
 signal closed
 signal playback_pause_changed(paused: bool)
 signal replay_requested
+# Where its last button leads.
+var way_out:="VOLVER AL MAPA"
 const Chrome=preload("res://scripts/ui/GameUiTheme.gd")
 const Style=preload("res://scripts/ui/VisualStyle.gd")
 const Backdrop=preload("res://scripts/ui/GameUiBackdrop.gd")
@@ -287,7 +289,7 @@ func _show_page(index: int,animate: bool) -> void:
     for i in range(_crests.size()):
         _crests[i].visible=i in content["factions"]
     _previous.disabled=page==0
-    _next.text="VOLVER AL MAPA" if page==PAGES.size()-1 else "SIGUIENTE"
+    _next.text=way_out if page==PAGES.size()-1 else "SIGUIENTE"
     _pause.text="PAUSAR" if _playing else "SEGUIR"
     _progress.value=elapsed
     _reel.show_at(elapsed,SECONDS_PER_PAGE/VIEWS_PER_PAGE,_playing)
