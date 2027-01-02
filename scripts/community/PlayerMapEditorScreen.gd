@@ -336,6 +336,8 @@ func _show_palette() -> void:
 			for i in range(GROUPS.size()):
 				_choice(row,group_choice,GROUPS[i],i == group,func():
 					group = i
+					if Map.domain_of(role) != DOMAINS[group]:
+						role = Roles.catalog().filter(func(name: String) -> bool: return Map.domain_of(name) == DOMAINS[group])[0]
 					_show_palette.call_deferred(),91,48)
 			var grid := GridContainer.new()
 			grid.columns = 2
@@ -517,7 +519,7 @@ func _tell(news: String, changed: bool = true) -> void:
 	elif changed and not news.is_empty():
 		say(news)
 	elif changed:
-		say("%d unidades · %d edificios" % [editor.data["units"].size(),editor.data["sites"].size()])
+		say("Unidades: %d · Edificios: %d" % [editor.data["units"].size(),editor.data["sites"].size()])
 
 func show_map() -> void:
 	_waiting = -1.0

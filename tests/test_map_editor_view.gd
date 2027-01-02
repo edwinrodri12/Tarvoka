@@ -75,6 +75,15 @@ func _run() -> void:
 		_check(is_equal_approx(board.zoom_factor,2.4) and not _whole(board),"closer, "+where)
 		board.set_zoom_factor(0.01)
 		_check(_whole(board),"and back, "+where)
+		# What is drawn is always one of the units in sight.
+		screen.choose_tool(screen.Tool.UNITS)
+		await _frames(2)
+		for turn: Array in [["Aire","air"],["Mar","naval"],["Tierra","ground"]]:
+			for button: Button in screen.find_children("*","Button",true,false):
+				if button.text == turn[0]:
+					button.pressed.emit()
+			await _frames(3)
+			_check(screen.Map.domain_of(screen.role) == turn[1],"%s chooses one of its units, not %s" % [turn[0],screen.role])
 		for size: Vector2i in [Vector2i(10,8),Vector2i(48,36)]:
 			screen.start_random(size,"temperate")
 			await _frames(4)
@@ -84,5 +93,5 @@ func _run() -> void:
 	DirAccess.remove_absolute(Mode.FILE_PATH)
 	for file in DirAccess.get_files_at(FOLDER):
 		DirAccess.remove_absolute(FOLDER+"/"+file)
-	print("PASS map editor view: %d checks" % checks if failures == 0 and checks == 24 else "FAIL map editor view: %d of %d" % [failures,checks])
+	print("PASS map editor view: %d checks" % checks if failures == 0 and checks == 30 else "FAIL map editor view: %d of %d" % [failures,checks])
 	quit(1 if failures > 0 else 0)

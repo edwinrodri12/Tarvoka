@@ -4020,4 +4020,6 @@ static func texts() -> Dictionary:
 		" Campamentos: %d construidos, %d atacados.": " Camps: %d built, %d attacked.",
 		"Azul, destinos: %d · Naranja, cobertura: %d · Rojo, ataques posibles ahora: %d": "Blue, destinations: %d · Orange, coverage: %d · Red, attacks possible now: %d",
 		"%d/%d EXP %s": "%d/%d XP %s",
+		"Unidades: %d · Edificios: %d": "Units: %d · Buildings: %d",
+		"Unidades retiradas de los mandos que ya no juegan: %d.": "Units removed from the commands that no longer play: %d.",
 	}

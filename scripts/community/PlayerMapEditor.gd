@@ -303,7 +303,7 @@ func set_match(format: String) -> bool:
 			if site["kind"] == Map.HEADQUARTERS:
 				site["kind"] = "city"
 	if left > 0:
-		remark = "Se retiraron %d unidades de los mandos que ya no juegan." % left
+		remark = "Unidades retiradas de los mandos que ya no juegan: %d." % left
 	return finish()
 
 # Keeps the drawing: what no longer fits is cut, the rest is new plain.
