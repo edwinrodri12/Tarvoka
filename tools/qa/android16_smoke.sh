@@ -41,6 +41,23 @@ front || { echo 'Back closed the game' >&2; exit 1; }
 adb shell input keyevent KEYCODE_HOME; sleep 4
 adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1
 sleep 10; alive resume; front; shot 4-after-resume
+# A quick battle: the board is drawn, and still is after leaving the game.
+battle() {
+  for late in $(seq 0 10 "$2"); do
+    alive "$1"; shot "$1"
+    if python3 tools/qa/android16_battle_frame.py "$out/$1.png"; then echo "$1: ${late} s late"; return 0; fi
+    sleep 10
+  done
+  echo "No battle on screen: $1" >&2
+  adb logcat -d -v brief | grep -iE 'godot' | sort | uniq -c | sort -rn | head -30 >&2 || true
+  return 1
+}
+tap 925 70
+battle 5-battle 420
+adb shell input keyevent KEYCODE_HOME; sleep 4
+adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1
+sleep 5; front; battle 6-battle-after-resume 60
+adb logcat -d -v brief | grep -E 'OpenGL API' | head -1 || true
 adb logcat -d -v brief > "$out/logcat.txt"
-if grep -E 'FATAL EXCEPTION|SCRIPT ERROR:|Parse Error:|Fatal signal' "$out/logcat.txt"; then exit 1; fi
+if grep -E 'FATAL EXCEPTION|SCRIPT ERROR:|Parse Error:|Fatal signal|Program linking failed' "$out/logcat.txt"; then exit 1; fi
 echo PASS
