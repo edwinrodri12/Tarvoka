@@ -25,6 +25,7 @@ const LETTERS_PER_SECOND := 46.0
 # Each sentence stays this long after its last letter.
 const BREATH := 1.5
 const LINE_LETTERS := 130
+const Pace = preload("res://scripts/ui/FramePace.gd")
 const SHORTEST_FLIGHT := 10.0
 const BAR := 0.075 # Dark bands of a film, as a part of the height.
 const GLOW := preload("res://assets/shaders/crest_glow.gdshader")
@@ -299,6 +300,7 @@ func _tall(label: Label, text: String, width: float) -> float:
 	return body+roundf(body/line)*label.get_theme_constant("line_spacing")
 
 func _process(delta: float) -> void:
+	Pace.stir()
 	_clock += minf(delta,0.1) # A slow frame must not swallow a scene.
 	if shot == "route" and _clock >= ROUTE_SECONDS:
 		_next()

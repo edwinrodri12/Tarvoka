@@ -141,6 +141,7 @@ var city_perf_probe
 var _immersive_mode := false
 const NativeFramebuffer = preload("res://scripts/ui/NativeFramebuffer3D.gd")
 const GraphicsPrefs = preload("res://scripts/ui/GraphicsPreferences.gd")
+const Pace = preload("res://scripts/ui/FramePace.gd")
 var _native_framebuffer = NativeFramebuffer.new()
 var _last_input_extent := Vector2.ZERO
 var _projection_was_ready := false
@@ -176,6 +177,7 @@ var _map_only_camera := {}
 # still on, and who has yet to leave.
 var _told_turns := 0
 var _telling := false
+var _paced := false
 var _leaving := Leavers.new()
 # The last blow of a battle is seen before its report covers it.
 const LAST_LOOK := 8.0
@@ -1589,7 +1591,12 @@ func _process(_delta: float) -> void:
     if not is_visible_in_tree() or preview == null or holder == null:
         if _engineer_index.pending() or not _engineer_index._session.is_empty():
             _engineer_index.close()
+        if _paced:
+            _paced = false
+            Pace.begin()
         return
+    _paced = true
+    Pace.step(_calm())
     Terrain.Shelf.tick()
     if is_instance_valid(_live_board) and _live_board.has_method("_record_move_effect") and is_instance_valid(_scene) and _live_board.told_turns == _told_turns:
         hit_feedback.advance(_delta,_live_board,_viewing_side,_scene,_cells)
@@ -1617,6 +1624,11 @@ func _process(_delta: float) -> void:
     var cap := Vector2i(640,400) if saver else (Vector2i(2560,1440) if _full_resolution_live() else Vector2i(1600,900))
     if preview.size.x > cap.x or preview.size.y > cap.y:
         holder.stretch_shrink = mini(8,holder.stretch_shrink+1)
+
+# Nothing on the map is being told, moved or thought.
+func _calm() -> bool:
+    return not (_telling or _look > 0.0 or hit_feedback.busy() or _engineer_index_interaction_busy()
+        or is_instance_valid(_live_board) and "motion_effects" in _live_board and not _live_board.motion_effects.is_empty())
 
 # Graphics options (GraphicsPreferences) on top of the quality profile: the
 # high-quality profile keeps its models; resolution and MSAA can be lowered.
@@ -1661,6 +1673,8 @@ func engineer_index_receipt() -> Dictionary:
     return _engineer_index.receipt()
 
 func _exit_tree() -> void:
+    if _paced:
+        Pace.begin()
     _restore_occluded_board()
     _release_live_sfx()
     _engineer_index.close()

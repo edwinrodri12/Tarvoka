@@ -2,6 +2,7 @@ extends Control
 
 const Catalog = preload("res://scripts/ui/ModelCatalog3D.gd")
 const TankDamage = preload("res://scripts/ui/TankDamage3D.gd")
+const FramePace = preload("res://scripts/ui/FramePace.gd")
 var role := ""
 var faction_tint := Color.WHITE
 var pose := "idle"
@@ -127,6 +128,7 @@ func _redraw_model() -> void:
 
 # A slow turn around the model, for the story. Only the camera moves.
 func turn(angle: float) -> void:
+    FramePace.stir()
     if is_instance_valid(_model) and _view != null:
         _camera.transform = Transform3D(Basis(Vector3.UP,angle),Vector3.ZERO)*_framed
         _view.render_target_update_mode = SubViewport.UPDATE_ONCE

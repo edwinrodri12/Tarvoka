@@ -14,6 +14,7 @@ const Domains = preload("res://scripts/core/Domains.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const Climate = preload("res://scripts/ui/BattleWeather3D.gd")
 const GraphicsPrefs = preload("res://scripts/ui/GraphicsPreferences.gd")
+const Pace = preload("res://scripts/ui/FramePace.gd")
 const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
 const MissionProps = preload("res://scripts/ui/CampaignPublicProps3D.gd")
 const NativeFramebuffer = preload("res://scripts/ui/NativeFramebuffer3D.gd")
@@ -84,6 +85,7 @@ var _leaving := Leavers.new() # Drawn although the field no longer has them.
 var _water_clock := 0.0
 var _water_tick := 0.0
 var _cover: Loading # Over the map alone, where no curtain came down.
+var _paced := false
 
 func _ready() -> void:
     mouse_filter = Control.MOUSE_FILTER_STOP
@@ -152,6 +154,10 @@ static func public_sight(snapshot: Dictionary) -> Dictionary:
     var explored: Dictionary = _cell_set(snapshot.get("explored",[]))
     explored.merge(visible,true)
     return {"visible":visible,"explored":explored}
+
+func _exit_tree() -> void:
+    if _paced:
+        Pace.begin()
 
 func hide_board() -> void:
     hide()
@@ -526,7 +532,12 @@ func pick_cell(point: Vector2) -> Vector2i:
 
 func _process(_delta: float) -> void:
     if not visible or not is_instance_valid(preview):
+        if _paced:
+            _paced = false
+            Pace.begin()
         return
+    _paced = true
+    Pace.step(not (showing() or is_instance_valid(_cover) and _cover.visible))
     if not NativeFramebuffer.projection_ready(holder,preview,camera):
         _reset_input()
     Terrain.Shelf.tick()

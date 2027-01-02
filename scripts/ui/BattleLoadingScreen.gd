@@ -15,6 +15,7 @@ const FEW := 3
 const QUICK_MS := 60.0
 const Card = preload("res://scripts/ui/BattleLoadingCard.gd")
 const Warmup = preload("res://scripts/ui/BattleWarmup3D.gd")
+const Pace = preload("res://scripts/ui/FramePace.gd")
 const TIP_MS := 3800
 var what := "la batalla"
 var card: Control
@@ -125,6 +126,7 @@ func reveal(scene: Node3D) -> bool:
 
 # One drawn frame has passed since the previous step.
 func step_reveal() -> void:
+	Pace.stir()
 	var ms := (Time.get_ticks_usec() - _step_since) / 1000.0
 	_step_since = Time.get_ticks_usec()
 	_batch = mini(_batch * 2, 16) if ms < QUICK_MS else 1
@@ -158,6 +160,7 @@ static func _restore(piece: Array) -> void:
 # Report how many models are left. True when the screen has already been on
 # display long enough for the caller to do one long step.
 func advance(left: int) -> bool:
+	Pace.stir()
 	if not visible:
 		_total = left
 		_shown = 0

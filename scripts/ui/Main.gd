@@ -50,6 +50,7 @@ const ResultsPanel = preload("res://scripts/ui/ResultsPanel.gd")
 const ResultsData = preload("res://scripts/ui/ResultsData.gd")
 const AdBreak = preload("res://scripts/ui/AdBreak.gd")
 const DisplayPrefs = preload("res://scripts/ui/DisplayPreferences.gd")
+const FramePace = preload("res://scripts/ui/FramePace.gd")
 const Difficulty = preload("res://scripts/core/Difficulty.gd")
 const BattleViewMode = preload("res://scripts/ui/BattleViewMode.gd")
 const GameUiTheme = preload("res://scripts/ui/GameUiTheme.gd")
@@ -500,6 +501,7 @@ func _ready() -> void:
     # Install the same game-grade visual language on all native Godot menus,
     # so opening a submenu no longer falls back to developer-theme widgets.
     theme = GameUiTheme.create_theme()
+    FramePace.begin()
     get_viewport().gui_focus_changed.connect(_remember_focus)
     if BattleViewMode.interface_size() > 0:
         BattleViewMode.apply_interface_size(get_window())
