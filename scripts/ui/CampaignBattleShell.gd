@@ -173,7 +173,7 @@ func _enter(story: bool) -> void:
 		if _begin.is_valid():
 			_begin.call_deferred()
 		return
-	interlude = Interlude.new(chapter)
+	interlude = Interlude.new(chapter,native)
 	interlude.finished.connect(func():
 		interlude = null
 		if _begin.is_valid():
@@ -438,7 +438,7 @@ static func _set_width(text: Label, width: float) -> void:
 	text.update_minimum_size() # It keeps the last height that it was asked for.
 
 func _process(delta: float) -> void:
-	native.actions.quiet = is_instance_valid(interlude)
+	native.actions.quiet = is_instance_valid(interlude) and not (interlude is Interlude and interlude.filming())
 	if veil.visible:
 		_look_left -= delta
 		if _look_left <= 0.0 or not native.showing():

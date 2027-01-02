@@ -1,4 +1,4 @@
-# Auditoría comercial de TARVOKA — 26 de diciembre de 2026
+# Auditoría comercial de TARVOKA — 2 de enero de 2027
 
 Qué falta para poder vender el juego. Parte de la rama `claude/f1-f2-fog-mobility`.
 
@@ -12,23 +12,23 @@ Qué falta para poder vender el juego. Parte de la rama `claude/f1-f2-fog-mobili
 | Reglas de combate | 95 % | Rondas de prueba con personas |
 | IA y dificultad | 94 % | Probar los niveles con personas y medir el turno del rival en el S23 |
 | Economía, evolución y poderes | 92 % | Confirmar el equilibrio jugando |
-| Historia (50 capítulos) | 91 % | Aprobación del nuevo final, escenas animadas y partida completa de una persona. Las misiones 25, 27, 28 y 44 tienen solución comprobada, pero el jugador automático no las gana solo |
+| Historia (50 capítulos) | 95 % | Cada misión empieza con una escena animada sobre su mapa. Falta la aprobación del nuevo final y una partida completa de una persona. Las misiones 25, 27, 28 y 44 tienen solución comprobada, pero el jugador automático no las gana solo |
 | Escaramuza y mapas | 95 % | Prueba en teléfono de los tamaños grandes |
 | Editor de mapas 3D | 93 % | Prueba táctil en teléfono. Los mapas ya se comparten con un código, también por chat o correo |
 | Multijugador por Wi-Fi | 80 % | Prueba con dos o más teléfonos |
 | Juego por internet | 10 % | Servidor, cuentas, coste y privacidad; necesita decisión |
 | Unidades, edificios y biomas | 95 % | Revisión visual final en el S23 |
 | Interfaz y accesibilidad | 93 % | Lector de pantalla. La bandera ya avisa de las unidades en peligro a pantalla completa. Los tres tamaños de texto ya funcionan en todas las pantallas |
-| Idiomas | 5 % | Solo hay español; los textos no están preparados para traducirse |
+| Idiomas | 95 % | Español e inglés: 3.965 textos y una prueba que avisa si falta alguno. Conviene que lo repase un lector nativo |
 | Música y efectos | 90 % | Música nueva de Codex incorporada (Pulso táctico, 43 pistas). Falta que Edwin la escuche y la apruebe, y confirmar los derechos de las tomas generadas con Sound |
-| Rendimiento y memoria | 90 % | Medir en el S23; tamaño del APK (156 MB). En ordenador no hay pausas al mover, disparar ni ver una unidad por primera vez, y la memoria no crece tras 30 rondas y 16 aperturas |
+| Rendimiento y memoria | 90 % | Medir en el S23; tamaño del APK (133 MB). En ordenador no hay pausas al mover, disparar ni ver una unidad por primera vez, y la memoria no crece tras 30 rondas y 16 aperturas |
 | Guardado | 97 % | Probar en teléfonos reales la copia de uno a otro. Ya hay una ranura automática, cinco a mano y copia del progreso |
 | Originalidad y derechos | 70 % | Ver «Derechos» |
-| Google Play | 25 % | Ver «Google Play» |
+| Google Play | 55 % | Ver «Google Play» |
 
-El juego se puede jugar de principio a fin. Lo que lo separa de la venta son sobre todo cuatro cosas: probarlo en teléfonos, cumplir los requisitos de Google Play, cerrar los derechos y decidir idiomas e internet.
+El juego se puede jugar de principio a fin. Lo que lo separa de la venta son sobre todo cuatro cosas: probarlo en teléfonos, completar lo que pide Google Play, cerrar los derechos y decidir el juego por internet.
 
-Media de las doce áreas del juego: 92 %. Con idiomas, derechos y Google Play: 80 %. El juego por internet no entra en ninguna de las dos.
+Media de las doce áreas del juego: 92 %. Con idiomas, derechos y Google Play: 88 %. El juego por internet no entra en ninguna de las dos.
 
 ## Cuánto falta
 
@@ -37,12 +37,10 @@ Horas de trabajo del asistente, calculadas por los bloques de esta rama (de 1 a 
 | Trabajo | Horas |
 | --- | --- |
 | Terminar la revisión minuciosa | 3–5 |
-| Android 16, 16 KB y AAB sobre la versión actual | 4–8 |
+| Repetir la prueba de Android 16 con cada versión definitiva | 1–2 |
 | Corregir lo que salga en el S23 | 4–8 |
-| Ficha de la tienda y política de privacidad | 2–3 |
-| **Total** | **13–24** |
-| Aparte, si se decide: inglés (más de 2.200 líneas) | 8–14 |
-| Aparte: escenas animadas de la historia | 6–10 |
+| Imágenes de la ficha y últimos datos | 1–2 |
+| **Total** | **9–17** |
 | Aparte: anuncios reales, con la cuenta de Edwin | 3–5 |
 
 Google Play añade tiempo que no se puede acortar: una cuenta personal nueva necesita 12 probadores durante 14 días seguidos antes de pedir la publicación ([norma](https://support.google.com/googleplay/android-developer/answer/14151465)).
@@ -79,7 +77,7 @@ Lista AW-01 a AW-30 de `GAME_DESIGN.md`. ✔ resuelta y con prueba automática; 
 | 24 Editor limitado | ✔ | Editor 3D, simetría, reglas y código para compartir |
 | 25 Modos eliminados | ✔ | Se abren las partidas antiguas |
 | 26 Demasiado a la vez | ✔ | Las unidades entran poco a poco en la historia |
-| 27 Historia superficial | ◐ | 50 capítulos con decisiones; presentación aún sencilla |
+| 27 Historia superficial | ✔ | 50 capítulos con decisiones. Cada misión se presenta con una escena animada sobre su propio mapa |
 | 28 Exigir conexión | ✔ | Todo funciona sin internet |
 | 29 Valor dudoso | ✔ | Sin compras dentro del juego |
 | 30 Copia | ◐ | Ver «Derechos» |
@@ -105,20 +103,20 @@ Esta revisión no es asesoría legal. Antes de vender conviene que la vea un pro
 
 | Requisito | Situación |
 | --- | --- |
-| Android 16 (API 36) para juegos nuevos | El APK actual no lo cumple. Hay un laboratorio con Godot 4.3 en `qa/audit-converged-3d-api36-build-20261215` |
-| Páginas de memoria de 16 KB | El APK actual no lo cumple. Hay bibliotecas de laboratorio recompiladas (`tools/prepare_godot43_16k.py`) |
-| Formato AAB firmado con clave propia | Laboratorio hecho; falta la clave definitiva, que debe crear y guardar Edwin |
+| Android 16 (API 36) para juegos nuevos | Compilado con la versión actual y Godot 4.3, sin cambiar de motor ([compilación](https://github.com/edwinrodri12/Tarvoka/actions/runs/53262990650)). Se abre en un emulador de Android 16. Falta probarlo en un teléfono |
+| Páginas de memoria de 16 KB | Bibliotecas recompiladas e incluidas en esa misma compilación. Falta probarlas en un equipo con páginas de 16 KB |
+| Formato AAB firmado con clave propia | El AAB ya se genera, con una clave de usar y tirar. Falta la clave definitiva, que debe crear y guardar Edwin |
 | Versión | Sigue en 0.1.0, código 1 |
-| Política de privacidad, seguridad de los datos y edad | Sin hacer. El juego no recoge datos, pero pide el permiso de internet para el Wi-Fi |
+| Política de privacidad, seguridad de los datos y edad | Borradores en [FICHA_TIENDA_43.md](FICHA_TIENDA_43.md). El juego no recoge datos, pero pide el permiso de internet para el Wi-Fi |
 | Prueba cerrada | Las cuentas personales nuevas necesitan 12 probadores durante 14 días |
-| Ficha | Faltan capturas, imagen de cabecera y textos |
+| Ficha | Textos en español e inglés en [FICHA_TIENDA_43.md](FICHA_TIENDA_43.md). Faltan las capturas y la imagen de cabecera |
 
-Los laboratorios indican que podría no hacer falta cambiar de motor. Hay que unirlos con la versión actual y volver a probarla.
+No ha hecho falta cambiar de motor. El APK normal que se entrega para probar sigue siendo el de siempre; el de Android 16 se instala aparte, al lado.
 
 ## Decisiones que necesita Edwin
 
-1. Requisitos de Google Play: terminar los laboratorios de Godot 4.3 o probar un Godot más nuevo en una copia aparte. Recomiendo lo primero: no cambia el motor.
-2. Traducir al inglés antes o después de salir.
+1. Probar en el S23 el APK de Android 16. Si va bien, será la base de la versión de la tienda.
+2. Si alguien que hable inglés de nacimiento repasa la traducción.
 3. Juego por internet: salir solo con Wi-Fi o contratar servidor. Recomiendo salir con Wi-Fi.
 4. Derechos de los retratos, emblemas y nombre.
 5. Escuchar y aprobar las 43 pistas nuevas; la aprobación de las dos anteriores no vale para estas.
@@ -133,7 +131,5 @@ Los laboratorios indican que podría no hacer falta cambiar de motor. Hay que un
 
 1. Prueba en el S23: pausas al mover, batería, memoria, tamaños grandes y Wi-Fi entre dos teléfonos.
 2. Corregir lo que aparezca y repetir la medición.
-3. Android 16 y 16 KB sobre la versión actual.
-4. Textos preparados para traducir, si se decide.
-5. Escenas de la historia.
-6. Ficha, política de privacidad y prueba cerrada.
+3. Pasar a la versión de Android 16.
+4. Capturas de la ficha, política de privacidad y prueba cerrada.

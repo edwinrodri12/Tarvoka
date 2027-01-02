@@ -3967,4 +3967,5 @@ static func texts() -> Dictionary:
 		"Paso del halcón": "Hawk Pass",
 		"espera confirmacion": "waiting for confirmation",
 		"ATQ +/-1 por desnivel": "ATK +/-1 for height difference",
+		"REFUERZO · %s": "REINFORCEMENT · %s",
 	}

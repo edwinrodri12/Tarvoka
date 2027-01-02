@@ -138,7 +138,7 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
 | D1 | Pendiente de decisión | [D1_CENTRO_DRONES.md](D1_CENTRO_DRONES.md) recomienda conservar la regla actual | Decisión de Edwin |
 | C1 | En desarrollo | #1857 y registros previos | Auditar diferencias y cubrir criterios pendientes |
 
-### Punto exacto de continuación (sesión Claude, 2026-12-17)
+### Registro de la sesión del 17 de diciembre (el punto de continuación está al final)
 
 - **Rama y PR:** rama `claude/f1-f2-fog-mobility`, creada desde `d70727d`. El [PR #1858](https://github.com/edwinrodri12/Tarvoka/pull/1858) apunta a `integration/qa-playable-43-b24c4c4` y no está fusionado.
 - **Commits:**
@@ -664,12 +664,17 @@ Tocar una unidad, elegir destino y confirmar rehacía casi todo, aunque no hubie
 - **Pruebas.** Las 16 de música y resultados se han ejecutado: 15 pasan y `test_sfx_populated_save_state` necesita un entorno que solo prepara GitHub. Pasan las 25 de `tools/music`.
 - **Sin comprobar.** Nadie ha escuchado la mezcla en un teléfono.
 
+### 2 de enero de 2027: inglés, Android 16 y escenas de la historia
+
+- **Inglés.** El juego entero en español e inglés: 3.965 textos en `scripts/lang/English.gd`, buscados por `Words.gd`. El español sigue en el código y en los guardados; la traducción ocurre al dibujar. Ajustes permite elegir; «automático» sigue el idioma del teléfono. Lo que se dibuja a mano (`draw_string`, `append_text`) pasa por `Language.say`. `tools/lang/untranslated.py` falla en `regression-43.yml` si un texto nuevo no tiene inglés.
+- **Android 16.** `qa/android16-20270102`: librerías de 16 KB, APK de prueba `com.edwinrodri12.tarvoka.android16` y AAB con clave de usar y tirar, los tres compilados ([ejecución](https://github.com/edwinrodri12/Tarvoka/actions/runs/53262990650)). En el emulador se abre en horizontal. El aviso de pantalla completa de Android se tragaba el primer toque de la prueba; `android16_smoke.sh` ya lo quita y comprueba que tocar cambia la imagen.
+- **Escenas de la historia.** Antes de cada misión, la cámara vuela sobre su mapa mientras el líder habla: la tierra, uno o dos objetivos con su rótulo y las tropas que llegan (`CampaignFilm3D.gd`, plano `field` de `CampaignInterlude.gd`). Usa el tablero que ya está construido. Un toque completa la frase o pasa a la siguiente; SALTAR empieza la misión. Con ahorro de batería sigue la tarjeta de antes. `test_campaign_film` comprueba que el tablero, las unidades y la misión quedan idénticos.
+- **Por qué la bruma no es la del motor.** Activarla pedía otra versión de cada material y detenía el primer cuadro más de un segundo. Es una lámina sobre la tierra de alrededor.
+- **Ficha y privacidad.** Borradores en español e inglés en [FICHA_TIENDA_43.md](FICHA_TIENDA_43.md). Nada publicado.
+- **Sin comprobar.** Nada de esto se ha visto en un teléfono real.
+
 **Punto exacto de continuación:**
-0. Edwin pidió parar al 85 % del uso semanal y seguir el jueves 31 de diciembre. Lo primero entonces:
-   - Leer lo que cuente de su prueba en el S23 y corregirlo antes que nada. Tiene el APK de 589ecf6ec (`TARVOKA-debug-589ecf6-26-dic-VERSION-FINAL.apk`, 156,2 MB).
-   - Mirar la CI de esta rama: solo se esperan 3 fallos conocidos (`build` de páginas 3D, `native` M04 y `pending-orders`). `launcher-native-qa` se corrigió en b1bbd4867.
-   - Seguir el orden de «Cuánto falta» en [AUDITORIA_COMERCIAL_43.md](AUDITORIA_COMERCIAL_43.md).
-1. Prueba de Edwin en el S23: pausas, batería, memoria, tamaños grandes, niveles de dificultad, final del C50, misiones 4, 5, 11, 18, 41, 25, 27, 28 y 44, y Wi-Fi con dos teléfonos.
-2. Decisiones de la auditoría y de la venta: requisitos de Google Play, idiomas, derechos, pistas de música, anuncios y Nudo Ocho.
-3. IA en 48 × 36: medir en el S23 cuánto tarda el turno del rival.
-4. Batalla en negro con OpenGL ES 3.0. El coste de confirmar una orden en 48 × 36 ya está medido a solas (ver «Partidas largas»): falta medirlo en el S23.
+1. Leer lo que cuente Edwin de su prueba en el S23 y corregirlo antes que nada: escenas de la historia, inglés, pausas, batería, memoria, mapas grandes y Wi-Fi con dos teléfonos.
+2. Mirar la CI de esta rama: solo se esperan 3 fallos conocidos (`build` de páginas 3D, `native` M04 y `pending-orders`).
+3. Seguir el orden de «Cuánto falta» y «Decisiones que necesita Edwin» en [AUDITORIA_COMERCIAL_43.md](AUDITORIA_COMERCIAL_43.md). El PR 1867 no se fusiona sin su permiso expreso.
+4. Batalla en negro con OpenGL ES 3.0: solo vista en un emulador.
