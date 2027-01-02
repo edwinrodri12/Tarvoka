@@ -207,6 +207,8 @@ func _health_at(entry: Dictionary) -> Vector2:
 		return Vector2.INF
 	var model: Node3D = entry["model"]
 	var at: Vector2 = _to_screen(model.global_position + Vector3.UP * float(entry["lift"]) * model.get_parent_node_3d().scale.y)
+	if minf(_holder.size.x, _holder.size.y) < 8.0: # Not laid out yet.
+		return Vector2.INF
 	return at if at.is_finite() and Rect2(_holder.position, _holder.size).grow(-4.0).has_point(at) else Vector2.INF
 
 # What the health and the names cover now, for whoever writes on the map too.

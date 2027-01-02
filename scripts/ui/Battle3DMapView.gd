@@ -679,7 +679,7 @@ func _frame_full_board() -> void:
     if camera == null or holder == null or _dims.x <= 0 or _dims.y <= 0:
         return
     _camera_size = full_board_size(holder.size)
-    _look_at = Terrain.world_at(_dims-Vector2i.ONE)*0.5+Vector3.UP*GROUND_Y
+    _look_at = FullBoard.opening(_dims,holder.size,_live_board.state.get("units") if is_instance_valid(_live_board) else [],_viewing_side)
     _auto_fit = false
     _refresh_camera()
 

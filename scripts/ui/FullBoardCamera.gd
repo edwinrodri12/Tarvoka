@@ -38,6 +38,28 @@ static func size(dims: Vector2i, extent: Vector2) -> float:
 	var reach: Vector3 = span(dims,extent)
 	return maxf(CLOSEST,minf(reach.x/reach.z,reach.y*sin(tilt(dims,extent)))*BLEED)
 
+# The smallest picture with every tile in it, with some background around.
+static func whole(dims: Vector2i, extent: Vector2) -> float:
+	var reach: Vector3 = span(dims,extent)
+	return maxf(size(dims,extent),maxf(reach.x/reach.z,reach.y*sin(tilt(dims,extent))))
+
+# Where a battle is first looked at. On screens that cannot show the whole
+# width (tablets, open foldables) it leans to the side of the player.
+static func opening(dims: Vector2i, extent: Vector2, units: Variant, side: int) -> Vector3:
+	var from := centre(dims)
+	if not crops(dims,extent,size(dims,extent)):
+		return from
+	var own: Array = (units if units is Array else []).filter(func(unit):
+		return unit is Dictionary and unit.get("faction") == side and unit.get("hp") is int and unit["hp"] > 0 and unit.get("pos") is Vector2i)
+	if own.is_empty():
+		return from
+	var sum := Vector3.ZERO
+	for unit in own:
+		sum += Terrain.world_at(unit["pos"])
+	sum /= own.size()
+	# Only along the long axis of the map, which is the one that is cut.
+	return Vector3(sum.x,from.y,from.z) if dims.x >= dims.y else Vector3(from.x,from.y,sum.z)
+
 # Whether part of the board is out of the screen at this zoom.
 static func crops(dims: Vector2i, extent: Vector2, wanted: float) -> bool:
 	var reach: Vector3 = span(dims,extent)

@@ -19,6 +19,7 @@ func _ready() -> void:
     quick_show = true
     ground = NativeBoard.new()
     ground.name_everyone = true
+    ground.every_tile = true
     add_child(ground)
     ground.cues = self
     ground.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

@@ -56,6 +56,8 @@ var _battery_saver := false
 var _night := false
 var _overlay_key: Array = []
 var _marked: Dictionary = {}
+# A lesson names tiles of its board: none may be out of the picture.
+var every_tile := false
 var landmarks: Node3D # What stands on the places that the mission names.
 var _landmark_key: Array = []
 var _pressed := false
@@ -507,6 +509,8 @@ func frame_map() -> void:
     if dimensions.x <= 0:
         return
     focus = Terrain.world_at(Vector2i.ZERO)+Vector3(float(dimensions.x-1)*Terrain.CELL*0.5,0,float(dimensions.y-1)*Terrain.CELL*0.5)
+    if full_board and not every_tile:
+        focus = FullBoard.opening(dimensions,holder.size,_saved_field.get("units"),0)
     zoom_factor = 1.0
     _update_camera()
 
@@ -520,7 +524,7 @@ func _update_camera() -> void:
     if dimensions.x<=0 or dimensions.y<=0 or not is_instance_valid(camera) or not is_instance_valid(holder) or not NativeFramebuffer.valid_logical_extent(holder.size):
         return
     if full_board:
-        var whole: float = FullBoard.size(dimensions,holder.size)
+        var whole: float = FullBoard.whole(dimensions,holder.size) if every_tile else FullBoard.size(dimensions,holder.size)
         var lean: float = FullBoard.tilt(dimensions,holder.size)
         camera.size = maxf(minf(FullBoard.CLOSEST,whole),whole/zoom_factor)
         focus = FullBoard.hold(dimensions,holder.size,focus,camera.size,true)

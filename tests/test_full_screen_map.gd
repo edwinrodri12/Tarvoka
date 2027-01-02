@@ -62,6 +62,13 @@ func _run() -> void:
 			await process_frame
 			_check(view.map_only(), label + ": the setting enters")
 			_covers(view, label, tablet)
+			# The ends of the map may be out of a tablet, never the own army.
+			for u in board.state["units"]:
+				if int(u["faction"]) == 0:
+					var left: Vector2 = _screen(view, Terrain.world_at(u["pos"]).x - Terrain.CELL * 0.5, Terrain.world_at(u["pos"]).z)
+					_check(left.x >= -1.0, "%s: %s opens out of the screen (%.0f)" % [label, u["pos"], left.x])
+			if not tablet:
+				_check(absf(view._look_at.x - Terrain.world_at(dims - Vector2i.ONE).x * 0.5) < 0.001, label + ": a whole map stays in the middle")
 			_check(not view.immersive_hud.top_bar.visible and view.immersive_hud.radar_panel.visible == tablet and view.immersive_hud.end_turn_button.is_visible_in_tree(), label + ": the turn button stays and the minimap leaves while the whole board is in view")
 			_check(view._three_d_shortcuts.get_node("MenuCompleta").is_visible_in_tree(), label + ": the menu with the settings stays")
 			# Every own unit can be tapped where its tile is drawn.
